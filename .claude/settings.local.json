@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mkdir:*)",
+      "Bash(chmod:*)",
+      "Bash(tree:*)",
+      "Bash(pip install:*)",
+      "Bash(npm install)",
+      "Bash(/usr/local/bin/python3 -m pip install:*)",
+      "Bash(/usr/local/bin/python3:*)",
+      "Read(//Library/Frameworks/Python.framework/Versions/**)",
+      "Bash(lsof:*)",
+      "Bash(xargs kill -9)",
+      "Bash(/Library/Frameworks/Python.framework/Versions/3.10/bin/python3:*)",
+      "Bash(pkill:*)",
+      "Bash(curl:*)",
+      "Bash(python3:*)",
+      "Bash(pip3 install:*)",
+      "Bash(git init:*)",
+      "Bash(git config:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

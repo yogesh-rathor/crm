@@ -1,0 +1,65 @@
+╔════════════════════════════════════════════════════════════════╗
+║                                                                ║
+║           🚀 SUPABASE SETUP - QUICK REFERENCE                 ║
+║                                                                ║
+╚════════════════════════════════════════════════════════════════╝
+
+STEP 1: CREATE PROJECT
+════════════════════════════════════════════════════════════════
+
+Go to: https://supabase.com/dashboard
+
+1. Sign up or log in
+2. Click "New Project"
+3. Fill in:
+   - Organization: Create new or select
+   - Project name: app-dev-crm
+   - Database password: (create strong password)
+   - Region: Select your region
+4. Click "Create new project"
+5. Wait 2-3 minutes for initialization
+
+════════════════════════════════════════════════════════════════
+
+STEP 2: GET YOUR CREDENTIALS
+════════════════════════════════════════════════════════════════
+
+After project is created:
+
+1. Go to: Settings → API (left sidebar)
+
+2. Copy these values and save them:
+
+   PROJECT_URL:
+   https://XXXXXXXXXXXXX.supabase.co
+
+   ANON_PUBLIC_KEY:
+   eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+   JWT_SECRET:
+   (scroll down to find it)
+   super-secret-jwt-token-key...
+
+════════════════════════════════════════════════════════════════
+
+STEP 3: RUN DATABASE MIGRATIONS
+════════════════════════════════════════════════════════════════
+
+1. In Supabase, go to: SQL Editor (left sidebar)
+2. Click "New Query"
+3. Open file: /Users/parasxgupta/ucappcrm/backend/migrations/001_initial_schema.sql
+4. Copy ALL contents
+5. Paste into SQL Editor
+6. Click "Run"
+7. Wait for success message
+
+════════════════════════════════════════════════════════════════
+
+SAVE YOUR CREDENTIALS - YOU'LL NEED THEM NEXT!
+
+Format for reference:
+  SUPABASE_URL: ____________________________________
+  SUPABASE_ANON_KEY: ____________________________________
+  SUPABASE_JWT_SECRET: ____________________________________
+
+════════════════════════════════════════════════════════════════
