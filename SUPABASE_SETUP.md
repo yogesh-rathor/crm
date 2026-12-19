@@ -47,27 +47,26 @@ supabase db push
 
 ### Step 3: Migrate Backend
 
-The backend has two modes:
+Run the production Supabase-backed API:
 
-#### Current Mode: Mock Backend (for development)
 ```bash
 cd backend
-python3 -m uvicorn main_mock:app --reload --port 8000
+python -m uvicorn main:app --reload --port 8000
 ```
 
-The mock backend stores data in-memory and is perfect for local development.
+Apply `backend/migrations/002_workspace_records.sql` and `backend/migrations/003_user_roles.sql` to existing installations. New installations can run the complete `database/schema.sql`.
 
-#### Production Mode: Supabase-Integrated Backend
-```bash
-cd backend
-python3 -m uvicorn main:app --reload --port 8000
+The auth-user trigger creates a matching `public.users` row with the `pending` role. Roles are read from this table; client signup metadata cannot choose a role. After creating the owner account, run this statement once in the Supabase SQL Editor:
+
+```sql
+UPDATE public.users SET role = 'owner' WHERE lower(email) = lower('owner@demo.com');
 ```
 
-**Note**: The Supabase-integrated backend requires additional dependency fixes for websockets/realtime features.
+Owners can then assign `sales`, `developer`, or `pending` roles in Settings → Team / Roles.
 
 ### Step 4: Frontend Configuration
 
-The frontend is already configured to work with both mock and real backends:
+The frontend is configured to use the real API:
 
 1. **API Utility**: `frontend/lib/api.ts`
    - Automatically uses `NEXT_PUBLIC_API_URL` from environment

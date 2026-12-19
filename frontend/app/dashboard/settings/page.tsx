@@ -3,7 +3,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Moon, Sun } from "lucide-react";
-import { clearAuthSession, DEMO_EMAIL, updateDemoPassword } from "../../../lib/demoAuth";
+import { clearAuthSession, isUserRole, type UserRole } from "../../../lib/demoAuth";
+import { api } from "../../../lib/api";
 import { useTheme } from "../../components/ThemeToggle";
 
 type SettingsData = {
@@ -18,8 +19,11 @@ type SettingsData = {
     tasks: boolean;
   };
 };
+type ProfileData = { name: string; email: string };
+type WorkspaceUser = { id: string; email: string; full_name: string | null; role: UserRole; created_at: string };
 
-const STORAGE_KEY = "studio_crm_settings";
+const ROLE_OPTIONS: UserRole[] = ["owner", "sales", "developer", "pending"];
+
 const DEFAULT_SETTINGS: SettingsData = {
   workspaceName: "StudioCRM",
   currency: "INR",
@@ -34,73 +38,80 @@ const inputClass =
 export default function SettingsPage() {
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
-  const [name, setName] = useState("Demo User");
-  const [email, setEmail] = useState(DEMO_EMAIL);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
   const [profileMessage, setProfileMessage] = useState("");
   const [passwordMessage, setPasswordMessage] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [users, setUsers] = useState<WorkspaceUser[]>([]);
+  const [teamLoading, setTeamLoading] = useState(true);
+  const [teamError, setTeamError] = useState("");
+  const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
 
   useEffect(() => {
-    const savedSettings = localStorage.getItem(STORAGE_KEY);
-    if (savedSettings) {
-      const parsed = JSON.parse(savedSettings) as Partial<SettingsData> & {
-        notifications?: Partial<SettingsData["notifications"]>;
-      };
-      setSettings({
-        ...DEFAULT_SETTINGS,
-        ...parsed,
-        notifications: { ...DEFAULT_SETTINGS.notifications, ...parsed.notifications },
-      });
-    }
+    Promise.all([
+      api.get<{ preferences?: Partial<SettingsData> }>("/settings"),
+      api.get<ProfileData>("/settings/profile"),
+    ])
+      .then(([saved, profile]) => {
+        const preferences = saved.preferences || {};
+        setSettings({
+          ...DEFAULT_SETTINGS,
+          ...preferences,
+          notifications: { ...DEFAULT_SETTINGS.notifications, ...preferences.notifications },
+        });
+        setName(profile.name);
+        setEmail(profile.email);
+      })
+      .catch((loadError: Error) => setError(loadError.message))
+      .finally(() => setReady(true));
 
-    const user = localStorage.getItem("user");
-    if (user) {
-      const parsedUser = JSON.parse(user) as { name?: string; email?: string };
-      setName(parsedUser.name || "Demo User");
-      setEmail(parsedUser.email || DEMO_EMAIL);
-    }
-    setReady(true);
+    api.get<WorkspaceUser[]>("/users")
+      .then(setUsers)
+      .catch((loadError: Error) => setTeamError(loadError.message))
+      .finally(() => setTeamLoading(false));
   }, []);
 
-  const saveSettings = (next: SettingsData) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  const saveSettings = async (next: SettingsData) => {
     setSettings(next);
+    setError("");
+    try {
+      await api.put("/settings", { preferences: next });
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Unable to save workspace preferences.");
+    }
   };
 
-  const saveProfile = (event: FormEvent<HTMLFormElement>) => {
+  const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const nextName = name.trim();
-    const nextEmail = email.trim().toLowerCase();
-    if (!nextName || !nextEmail) {
-      setProfileMessage("Enter your name and a valid email address.");
-      return;
+    setProfileMessage("");
+    try {
+      const profile = await api.put<ProfileData>("/settings/profile", { name: name.trim(), email });
+      setName(profile.name);
+      setEmail(profile.email);
+      setProfileMessage("Profile changes saved.");
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Unable to save profile changes.");
     }
-
-    const savedSettings = localStorage.getItem(STORAGE_KEY);
-    const stored = savedSettings ? JSON.parse(savedSettings) : {};
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...stored, name: nextName, email: nextEmail }));
-    localStorage.setItem("user", JSON.stringify({ name: nextName, email: nextEmail }));
-    setName(nextName);
-    setEmail(nextEmail);
-    setProfileMessage("Profile changes saved.");
   };
 
   const updateSetting = <K extends keyof SettingsData>(key: K, value: SettingsData[K]) => {
-    const next = { ...settings, [key]: value };
-    saveSettings(next);
+    void saveSettings({ ...settings, [key]: value });
   };
 
   const updateNotification = (key: keyof SettingsData["notifications"], checked: boolean) => {
-    updateSetting("notifications", { ...settings.notifications, [key]: checked });
+    void saveSettings({ ...settings, notifications: { ...settings.notifications, [key]: checked } });
   };
 
-  const changePassword = (event: FormEvent<HTMLFormElement>) => {
+  const changePassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setPasswordMessage("");
+    setError("");
     if (newPassword.length < 5) {
       setPasswordMessage("Your new password must be at least 5 characters.");
       return;
@@ -109,14 +120,29 @@ export default function SettingsPage() {
       setPasswordMessage("New password and confirmation do not match.");
       return;
     }
-    if (!updateDemoPassword(currentPassword, newPassword)) {
-      setPasswordMessage("Current password is incorrect.");
-      return;
+    try {
+      await api.put("/settings/password", { current_password: currentPassword, new_password: newPassword });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordMessage("Password updated.");
+    } catch (saveError) {
+      setPasswordMessage(saveError instanceof Error ? saveError.message : "Unable to update password.");
     }
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    setPasswordMessage("Password updated. Use it the next time you sign in.");
+  };
+
+  const changeUserRole = async (userId: string, value: string) => {
+    if (!isUserRole(value)) return;
+    setTeamError("");
+    setSavingRoleId(userId);
+    try {
+      const updated = await api.put<WorkspaceUser>(`/users/${encodeURIComponent(userId)}/role`, { role: value });
+      setUsers((current) => current.map((user) => user.id === userId ? { ...user, role: updated.role } : user));
+    } catch (saveError) {
+      setTeamError(saveError instanceof Error ? saveError.message : "Unable to update this user's role.");
+    } finally {
+      setSavingRoleId(null);
+    }
   };
 
   const signOut = () => {
@@ -136,11 +162,59 @@ export default function SettingsPage() {
             Manage your profile, workspace, notifications, and security.
           </p>
         </header>
+        {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+
+        <section id="team-roles" className="scroll-mt-6 space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-[#27272A] dark:bg-[#111114]">
+          <div>
+            <h2 className="text-lg font-semibold">Team &amp; Role Management</h2>
+            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Assign workspace access. New accounts remain pending until approved.</p>
+          </div>
+          {teamError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{teamError}</p>}
+          {teamLoading ? <p className="py-4 text-sm text-zinc-500 dark:text-zinc-400">Loading team members...</p> : users.length === 0 ? (
+            <p className="py-4 text-sm text-zinc-500 dark:text-zinc-400">No workspace users found.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[32rem] text-left text-sm">
+                <thead className="border-b border-zinc-200 text-xs uppercase text-zinc-500 dark:border-[#27272A] dark:text-zinc-400">
+                  <tr>
+                    <th className="px-3 py-3 font-semibold">User</th>
+                    <th className="px-3 py-3 font-semibold">Joined</th>
+                    <th className="px-3 py-3 font-semibold">Role</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-[#27272A]">
+                  {users.map((user) => (
+                    <tr key={user.id}>
+                      <td className="px-3 py-3">
+                        <span className="block font-medium">{user.full_name || "New user"}</span>
+                        <span className="text-xs text-zinc-500 dark:text-zinc-400">{user.email}</span>
+                      </td>
+                      <td className="px-3 py-3 text-zinc-500 dark:text-zinc-400">
+                        {user.created_at ? new Date(user.created_at).toLocaleDateString() : "—"}
+                      </td>
+                      <td className="px-3 py-3">
+                        <select
+                          aria-label={`Role for ${user.email}`}
+                          className={inputClass}
+                          value={user.role}
+                          disabled={savingRoleId === user.id}
+                          onChange={(event) => void changeUserRole(user.id, event.target.value)}
+                        >
+                          {ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role[0].toUpperCase() + role.slice(1)}</option>)}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
         <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-[#27272A] dark:bg-[#111114]">
           <div>
             <h2 className="text-lg font-semibold">Profile</h2>
-            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Update your account name and email.</p>
+            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Update your account name.</p>
           </div>
           <form onSubmit={saveProfile} className="space-y-4">
             <label className="block text-sm font-medium" htmlFor="profile-name">
@@ -149,7 +223,7 @@ export default function SettingsPage() {
             </label>
             <label className="block text-sm font-medium" htmlFor="profile-email">
               Email
-              <input id="profile-email" className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={!ready} />
+              <input id="profile-email" className={inputClass} type="email" value={email} readOnly disabled={!ready} />
             </label>
             <div className="flex flex-wrap items-center gap-3">
               <button type="submit" className="btn-primary" disabled={!ready}>Save Changes</button>
@@ -161,11 +235,11 @@ export default function SettingsPage() {
         <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-[#27272A] dark:bg-[#111114]">
           <div>
             <h2 className="text-lg font-semibold">Workspace Preferences</h2>
-            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">These preferences are saved in this browser.</p>
+            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Preferences are saved to your workspace.</p>
           </div>
           <label className="block text-sm font-medium" htmlFor="workspace-name">
             Workspace Name
-            <input id="workspace-name" className={inputClass} value={settings.workspaceName} disabled={!ready} onChange={(event) => updateSetting("workspaceName", event.target.value)} />
+            <input id="workspace-name" className={inputClass} value={settings.workspaceName} disabled={!ready} onChange={(event) => setSettings({ ...settings, workspaceName: event.target.value })} onBlur={() => void saveSettings(settings)} />
           </label>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm font-medium" htmlFor="currency">
@@ -208,13 +282,7 @@ export default function SettingsPage() {
           ] as const).map(([key, label]) => (
             <label key={key} className="flex cursor-pointer items-center justify-between gap-4 border-t border-zinc-100 pt-3 text-sm dark:border-[#27272A]">
               <span>{label}</span>
-              <input
-                type="checkbox"
-                className={toggleClass}
-                checked={settings.notifications[key]}
-                disabled={!ready}
-                onChange={(event) => updateNotification(key, event.target.checked)}
-              />
+              <input type="checkbox" className={toggleClass} checked={settings.notifications[key]} disabled={!ready} onChange={(event) => updateNotification(key, event.target.checked)} />
             </label>
           ))}
         </section>
@@ -222,7 +290,7 @@ export default function SettingsPage() {
         <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-[#27272A] dark:bg-[#111114]">
           <div>
             <h2 className="text-lg font-semibold">Security</h2>
-            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Update your local demo password or sign out.</p>
+            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Update your account password or sign out.</p>
           </div>
           <form onSubmit={changePassword} className="space-y-4">
             <label className="block text-sm font-medium" htmlFor="current-password">
@@ -240,7 +308,7 @@ export default function SettingsPage() {
               </label>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <button type="submit" className="btn-secondary">Update Password</button>
+              <button type="submit" className="btn-secondary" disabled={!ready}>Update Password</button>
               {passwordMessage && <p role="status" className="text-sm text-zinc-600 dark:text-zinc-300">{passwordMessage}</p>}
             </div>
           </form>

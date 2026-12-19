@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import axios from 'axios'
 import Link from 'next/link'
+import { api } from '../../../../lib/api'
 
 export default function NewClientPage() {
   const router = useRouter()
@@ -32,25 +32,11 @@ export default function NewClientPage() {
     setLoading(true)
 
     try {
-      const token = localStorage.getItem('auth_token')
-      if (!token) {
-        router.push('/auth/login')
-        return
-      }
-
-      await axios.post(
-        `${process.env.NEXT_PUBLIC_API_URL}/clients`,
-        formData,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      )
+      await api.post('/clients', formData)
 
       router.push('/dashboard/clients')
-    } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to create client')
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'Failed to create client')
     } finally {
       setLoading(false)
     }

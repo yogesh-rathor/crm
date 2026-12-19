@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { clearAuthSession } from '../../lib/demoAuth'
+import { canAccessPath, clearAuthSession, getUserRole, type UserRole } from '../../lib/demoAuth'
 import type { LucideIcon } from 'lucide-react'
 import {
   BarChart3,
@@ -12,6 +12,7 @@ import {
   ChevronRight,
   ClipboardList,
   Code2,
+  CheckSquare,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -34,6 +35,11 @@ interface MenuItem {
 export default function Sidebar() {
   const pathname = usePathname()
   const router = useRouter()
+
+  const [userRole, setUserRole] = useState<UserRole>('pending')
+  useEffect(() => {
+    setUserRole(getUserRole())
+  }, [])
   const [expandedMenu, setExpandedMenu] = useState<string | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
 
@@ -87,6 +93,12 @@ export default function Sidebar() {
         { label: 'Add Project', path: '/dashboard/projects/new' },
         { label: 'Progress', path: '/dashboard/projects/progress' }
       ]
+    },
+    {
+      icon: CheckSquare,
+      label: 'Tasks',
+      path: '/dashboard/tasks',
+      submenu: null,
     },
     {
       icon: Code2,
@@ -143,13 +155,17 @@ export default function Sidebar() {
       icon: Settings,
       label: 'Settings',
       path: '/dashboard/settings',
-      submenu: null,
-      exact: true,
+      submenu: [
+        { label: 'General Settings', path: '/dashboard/settings' },
+        { label: 'Team / Roles', path: '/dashboard/settings#team-roles' },
+      ],
     }
   ]
 
+  const visibleMenuItems = menuItems.filter((item) => canAccessPath(userRole, item.path))
+
   useEffect(() => {
-    const parentPath = ['/dashboard/sales', '/dashboard/clients', '/dashboard/projects', '/dashboard/developers', '/dashboard/developer-progress', '/dashboard/payments', '/dashboard/expenses', '/dashboard/analytics']
+    const parentPath = ['/dashboard/sales', '/dashboard/clients', '/dashboard/projects', '/dashboard/developers', '/dashboard/developer-progress', '/dashboard/payments', '/dashboard/expenses', '/dashboard/analytics', '/dashboard/settings']
       .find((path) => pathname === path || pathname.startsWith(`${path}/`))
     setExpandedMenu(parentPath || null)
   }, [pathname])
@@ -169,7 +185,7 @@ export default function Sidebar() {
 
       {/* Menu Items */}
       <nav className="sleek-scroll flex-1 space-y-1 overflow-y-auto p-3 md:p-4">
-        {menuItems.map((item) => {
+        {visibleMenuItems.map((item) => {
           const Icon = item.icon
           const active = isActive(item.path, item.exact)
           return (
@@ -198,7 +214,7 @@ export default function Sidebar() {
                   {/* Submenu */}
                   {expandedMenu === item.path && (
                     <div className="mt-1 ml-5 space-y-1 border-l border-[#27272A] pl-3">
-                      {item.submenu.map((subitem) => (
+                      {item.submenu.filter((subitem) => canAccessPath(userRole, subitem.path)).map((subitem) => (
                         <Link
                           key={subitem.path}
                           href={subitem.path}

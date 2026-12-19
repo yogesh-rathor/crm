@@ -1,9 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import axios from 'axios'
 import Link from 'next/link'
+import { api } from '../../../lib/api'
+import { getUserRole } from '../../../lib/demoAuth'
 
 interface Project {
   id: string
@@ -17,56 +17,26 @@ interface Project {
 }
 
 export default function ProjectsPage() {
-  const router = useRouter()
   const [projects, setProjects] = useState<Project[]>([])
+  const [userRole] = useState(getUserRole)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    const fetchProjects = async () => {
-      try {
-        const token = localStorage.getItem('auth_token')
-        if (!token) {
-          router.push('/auth/login')
-          return
-        }
-
-        const response = await axios.get(
-          `${process.env.NEXT_PUBLIC_API_URL}/projects`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-        )
-        setProjects(response.data)
-      } catch (err: any) {
-        setError('Failed to load projects')
-        console.error(err)
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    fetchProjects()
-  }, [router])
+    api.get<Project[]>('/projects')
+      .then(setProjects)
+      .catch((loadError: Error) => setError(loadError.message))
+      .finally(() => setLoading(false))
+  }, [])
 
   const handleDelete = async (projectId: string) => {
     if (!confirm('Are you sure you want to delete this project?')) return
 
     try {
-      const token = localStorage.getItem('auth_token')
-      await axios.delete(
-        `${process.env.NEXT_PUBLIC_API_URL}/projects/${projectId}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      )
-      setProjects(projects.filter((p) => p.id !== projectId))
-    } catch (err) {
-      setError('Failed to delete project')
+      await api.delete(`/projects/${projectId}`)
+      setProjects((current) => current.filter((p) => p.id !== projectId))
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Failed to delete project')
     }
   }
 
@@ -106,9 +76,7 @@ export default function ProjectsPage() {
             <Link href="/dashboard" className="btn-secondary">
               Back to Dashboard
             </Link>
-            <Link href="/dashboard/projects/new" className="btn-primary">
-              Add Project
-            </Link>
+            {userRole === 'owner' && <Link href="/dashboard/projects/new" className="btn-primary">Add Project</Link>}
           </div>
         </div>
       </header>
@@ -123,10 +91,8 @@ export default function ProjectsPage() {
 
         {projects.length === 0 ? (
           <div className="card text-center py-12">
-            <p className="text-gray-500 mb-4">No projects yet.</p>
-            <Link href="/dashboard/projects/new" className="btn-primary inline-block">
-              Add your first project
-            </Link>
+            <p className="text-gray-500 mb-4">{userRole === 'developer' ? 'No projects are assigned to you yet.' : 'No projects yet.'}</p>
+            {userRole === 'owner' && <Link href="/dashboard/projects/new" className="btn-primary inline-block">Add your first project</Link>}
           </div>
         ) : (
           <div className="overflow-x-auto card">
@@ -162,7 +128,7 @@ export default function ProjectsPage() {
                       {project.end_date ? new Date(project.end_date).toLocaleDateString() : '-'}
                     </td>
                     <td className="px-6 py-4 text-sm space-x-2">
-                      <Link
+                      {userRole === 'owner' && <><Link
                         href={`/dashboard/projects/${project.id}`}
                         className="text-blue-600 hover:underline"
                       >
@@ -173,7 +139,7 @@ export default function ProjectsPage() {
                         className="text-red-600 hover:underline"
                       >
                         Delete
-                      </button>
+                      </button></>}
                     </td>
                   </tr>
                 ))}

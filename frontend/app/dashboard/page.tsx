@@ -5,101 +5,129 @@ import { useEffect, useState } from 'react'
 import {
   ArrowUpRight,
   CalendarClock,
-  Plus,
-  TrendingUp,
-  Users,
   ClipboardList,
   IndianRupee,
-  Activity,
-  UserPlus,
+  TrendingUp,
+  Users,
 } from 'lucide-react'
+import { api } from '../../lib/api'
+import { getUserRole, type UserRole } from '../../lib/demoAuth'
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
-
-// Realistic mock data used when the backend is empty/unreachable (demo mode).
-const MOCK = {
-  revenue: '₹4.2L',
-  clients: 8,
-  projects: 12,
-  leads: 24,
-  followUps: [
-    { id: '1', title: 'Follow up with Rajesh — Mobile app proposal', due: 'Today, 4:00 PM', tone: 'urgent' },
-    { id: '2', title: 'Send revised quote to Nebula Labs', due: 'Tomorrow, 11:00 AM', tone: 'soon' },
-    { id: '3', title: 'Check in with Priya on onboarding docs', due: 'Fri, 2:30 PM', tone: 'soon' },
-    { id: '4', title: 'Schedule demo for Zenify checkout flow', due: 'Mon, 10:00 AM', tone: 'later' },
-  ],
-  activity: [
-    { id: '1', text: 'Lead "Zenify" moved to Negotiation', time: '12m ago' },
-    { id: '2', text: 'Payment of ₹85,000 received from Nebula Labs', time: '1h ago' },
-    { id: '3', text: 'Project "FoodDash v2" entered QA phase', time: '3h ago' },
-    { id: '4', text: 'New developer Aman added to the workspace', time: 'Yesterday' },
-  ],
-}
+type Client = { id: string }
+type Project = { id: string; status: string; progress?: number }
+type Lead = { id: string; deal_value: number; next_followup?: string; company?: string }
+type Task = { id: string; title: string; status: string; due_date?: string }
+type FollowUp = { id: string; company: string; contact: string; due_date: string; status: string }
+type Payment = { amount: number }
+type Metric = { label: string; value: string; href: string; icon: typeof Users; accent: string }
 
 export default function DashboardPage() {
-  const [counts, setCounts] = useState({ clients: 0, projects: 0 })
+  const [role, setRole] = useState<UserRole>('pending')
+  const [metrics, setMetrics] = useState<Metric[]>([])
+  const [followUps, setFollowUps] = useState<FollowUp[]>([])
+  const [tasks, setTasks] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    const token = localStorage.getItem('auth_token')
-    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
-    Promise.all([
-      fetch(`${API_URL}/clients`, { headers }),
-      fetch(`${API_URL}/projects`, { headers }),
-    ]).then(async ([clients, projects]) => {
-      const [clientData, projectData] = await Promise.all([
-        clients.ok ? clients.json() : [], projects.ok ? projects.json() : [],
-      ])
-      setCounts({ clients: Array.isArray(clientData) ? clientData.length : 0, projects: Array.isArray(projectData) ? projectData.length : 0 })
-    }).catch(() => setCounts({ clients: 0, projects: 0 })).finally(() => setLoading(false))
+    const activeRole = getUserRole()
+    setRole(activeRole)
+
+    const loadDashboard = async () => {
+      try {
+        if (activeRole === 'owner') {
+          const [clients, projects, leads, payments, followups] = await Promise.all([
+            api.get<Client[]>('/clients'),
+            api.get<Project[]>('/projects'),
+            api.get<Lead[]>('/leads'),
+            api.get<Payment[]>('/payments'),
+            api.get<FollowUp[]>('/followups'),
+          ])
+          const revenue = payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
+          setMetrics([
+            { label: 'Recorded Payments', value: `$${revenue.toLocaleString()}`, href: '/dashboard/payments', icon: IndianRupee, accent: 'text-emerald-600 dark:text-emerald-400' },
+            { label: 'Clients', value: String(clients.length), href: '/dashboard/clients', icon: Users, accent: 'text-blue-600 dark:text-blue-400' },
+            { label: 'Projects', value: String(projects.length), href: '/dashboard/projects', icon: ClipboardList, accent: 'text-blue-600 dark:text-blue-400' },
+            { label: 'Sales Leads', value: String(leads.length), href: '/dashboard/sales/leads', icon: TrendingUp, accent: 'text-amber-600 dark:text-amber-400' },
+          ])
+          setFollowUps(followups)
+        } else if (activeRole === 'sales') {
+          const [clients, leads, loadedTasks, followups] = await Promise.all([
+            api.get<Client[]>('/clients'),
+            api.get<Lead[]>('/leads'),
+            api.get<Task[]>('/tasks'),
+            api.get<FollowUp[]>('/followups'),
+          ])
+          const pipelineValue = leads.reduce((sum, lead) => sum + Number(lead.deal_value || 0), 0)
+          setMetrics([
+            { label: 'Sales Pipeline', value: `$${pipelineValue.toLocaleString()}`, href: '/dashboard/sales/pipeline', icon: TrendingUp, accent: 'text-emerald-600 dark:text-emerald-400' },
+            { label: 'Open Leads', value: String(leads.length), href: '/dashboard/sales/leads', icon: Users, accent: 'text-amber-600 dark:text-amber-400' },
+            { label: 'Clients', value: String(clients.length), href: '/dashboard/clients', icon: Users, accent: 'text-blue-600 dark:text-blue-400' },
+            { label: 'Open Tasks', value: String(loadedTasks.filter((task) => task.status !== 'completed').length), href: '/dashboard/tasks', icon: ClipboardList, accent: 'text-blue-600 dark:text-blue-400' },
+          ])
+          setTasks(loadedTasks)
+          setFollowUps(followups)
+        } else if (activeRole === 'developer') {
+          const [projects, loadedTasks] = await Promise.all([
+            api.get<Project[]>('/projects'),
+            api.get<Task[]>('/tasks'),
+          ])
+          const inProgress = projects.filter((project) => project.status === 'in_progress').length
+          const averageProgress = projects.length
+            ? Math.round(projects.reduce((sum, project) => sum + Number(project.progress || 0), 0) / projects.length)
+            : 0
+          setMetrics([
+            { label: 'Assigned Projects', value: String(projects.length), href: '/dashboard/projects', icon: ClipboardList, accent: 'text-blue-600 dark:text-blue-400' },
+            { label: 'In Progress', value: String(inProgress), href: '/dashboard/projects/progress', icon: TrendingUp, accent: 'text-emerald-600 dark:text-emerald-400' },
+            { label: 'Average Progress', value: `${averageProgress}%`, href: '/dashboard/developer-progress', icon: TrendingUp, accent: 'text-amber-600 dark:text-amber-400' },
+            { label: 'Open Tasks', value: String(loadedTasks.filter((task) => task.status !== 'completed').length), href: '/dashboard/tasks', icon: ClipboardList, accent: 'text-blue-600 dark:text-blue-400' },
+          ])
+          setTasks(loadedTasks)
+        } else {
+          setMetrics([])
+        }
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load dashboard data.')
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadDashboard()
   }, [])
 
-  const hasBackendData = !loading && (counts.clients > 0 || counts.projects > 0)
+  if (role === 'pending') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-6 text-slate-900 dark:bg-[#09090B] dark:text-zinc-100">
+        <section className="max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-[#27272A] dark:bg-[#111114]">
+          <h1 className="text-2xl font-bold">Account pending approval</h1>
+          <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-zinc-400">
+            Your account is pending approval. Please contact the workspace owner to assign your role.
+          </p>
+        </section>
+      </div>
+    )
+  }
 
-  const kpis = [
-    {
-      label: 'Monthly Revenue',
-      value: hasBackendData ? '—' : MOCK.revenue,
-      trend: '+18%',
-      icon: IndianRupee,
-      href: '/dashboard/analytics',
-      accent: 'text-emerald-600 dark:text-emerald-400',
-      iconBg: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400',
-    },
-    {
-      label: 'Active Clients',
-      value: hasBackendData ? String(counts.clients) : String(MOCK.clients),
-      trend: '+2',
-      icon: Users,
-      href: '/dashboard/clients',
-      accent: 'text-blue-600 dark:text-blue-400',
-      iconBg: 'bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400',
-    },
-    {
-      label: 'Active Projects',
-      value: hasBackendData ? String(counts.projects) : String(MOCK.projects),
-      trend: '+3',
-      icon: ClipboardList,
-      href: '/dashboard/projects',
-      accent: 'text-blue-600 dark:text-blue-400',
-      iconBg: 'bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400',
-    },
-    {
-      label: 'Open Leads',
-      value: String(MOCK.leads),
-      trend: '+24%',
-      icon: TrendingUp,
-      href: '/dashboard/sales/leads',
-      accent: 'text-amber-600 dark:text-amber-400',
-      iconBg: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400',
-    },
-  ]
-
-  const quickActions = [
-    { label: 'Add Client', desc: 'Create a new client record', href: '/dashboard/clients/new', icon: UserPlus },
-    { label: 'Add Project', desc: 'Start tracking a new delivery', href: '/dashboard/projects/new', icon: Plus },
-    { label: 'Add Lead', desc: 'Capture an inbound enquiry', href: '/dashboard/sales/leads/new', icon: Plus },
-  ]
+  const quickActions = role === 'owner'
+    ? [
+      { label: 'Add Client', href: '/dashboard/clients/new' },
+      { label: 'Add Project', href: '/dashboard/projects/new' },
+      { label: 'Add Lead', href: '/dashboard/sales/leads/new' },
+    ]
+    : role === 'sales'
+      ? [
+        { label: 'Add Lead', href: '/dashboard/sales/leads/new' },
+        { label: 'View Sales Pipeline', href: '/dashboard/sales/pipeline' },
+        { label: 'View Clients', href: '/dashboard/clients' },
+      ]
+      : role === 'developer'
+        ? [
+          { label: 'View Projects', href: '/dashboard/projects' },
+          { label: 'Track Progress', href: '/dashboard/developer-progress' },
+          { label: 'View Tasks', href: '/dashboard/tasks' },
+        ]
+        : []
 
   return (
     <div className="min-h-screen bg-slate-50 px-6 py-8 text-slate-900 dark:bg-[#09090B] dark:text-[#FAFAFA] sm:px-10 lg:px-12">
@@ -107,131 +135,58 @@ export default function DashboardPage() {
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2563eb]">Workspace</p>
           <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">Dashboard</h1>
-          <p className="mt-2 text-sm text-slate-500 dark:text-zinc-400">A sharp, real-time view of your agency.</p>
+          <p className="mt-2 text-sm text-slate-500 dark:text-zinc-400">
+            {role === 'developer' ? 'Your project delivery overview.' : role === 'sales' ? 'Your sales activity and pipeline.' : 'Your agency workspace overview.'}
+          </p>
         </div>
-        <Link
-          href="/dashboard/analytics"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-600 shadow-sm transition-all hover:border-blue-300 hover:text-[#2563eb] hover:shadow dark:border-[#27272A] dark:bg-[#111114] dark:text-zinc-300 dark:hover:border-blue-700 dark:hover:text-blue-400"
-        >
-          View analytics
-          <ArrowUpRight className="h-4 w-4" strokeWidth={2} />
-        </Link>
       </header>
 
-      {/* KPI cards */}
+      {error && <p role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
+
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Key metrics">
-        {kpis.map((kpi) => {
-          const Icon = kpi.icon
+        {metrics.map((metric) => {
+          const Icon = metric.icon
           return (
-            <Link
-              key={kpi.label}
-              href={kpi.href}
-              className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md dark:border-[#27272A] dark:bg-[#111114] dark:hover:border-zinc-700"
-            >
+            <Link key={metric.label} href={metric.href} className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md dark:border-[#27272A] dark:bg-[#111114]">
               <div className="flex items-center justify-between">
-                <p className="text-sm font-medium text-slate-500 dark:text-zinc-400">{kpi.label}</p>
-                <span className={`grid h-8 w-8 place-items-center rounded-lg ${kpi.iconBg}`}>
-                  <Icon className="h-4 w-4" strokeWidth={2} />
-                </span>
+                <p className="text-sm font-medium text-slate-500 dark:text-zinc-400">{metric.label}</p>
+                <Icon className="h-4 w-4 text-blue-600 dark:text-blue-400" />
               </div>
-              <div className="mt-4 flex items-baseline gap-2">
-                <p className={`text-3xl font-bold tracking-tight tabular-nums ${kpi.accent}`}>
-                  {loading ? '—' : kpi.value}
-                </p>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-600 tabular-nums dark:bg-emerald-500/10 dark:text-emerald-400">
-                  <ArrowUpRight className="h-3 w-3" strokeWidth={2.5} />
-                  {kpi.trend}
-                </span>
-              </div>
+              <p className={`mt-4 text-3xl font-bold tracking-tight tabular-nums ${metric.accent}`}>{loading ? '—' : metric.value}</p>
             </Link>
           )
         })}
       </section>
 
-      {/* Bottom grid: activity feed + quick actions */}
-      <section className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-2" aria-label="Overview and quick actions">
-        {/* Upcoming Follow-ups / Recent Activity */}
-        <div className="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-[#27272A] dark:bg-[#111114]">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-[#27272A]">
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-[#FAFAFA]">Upcoming Follow-ups & Recent Activity</h2>
-            <Link
-              href="/dashboard/sales/follow-ups"
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#2563eb] transition-colors hover:text-[#1d4ed8] dark:hover:text-blue-400"
-            >
-              View all
-              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2.5} />
-            </Link>
-          </div>
-
-          <div className="px-5 py-4">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400 dark:text-zinc-500">Follow-ups</h3>
-            <ul className="mt-2 space-y-2">
-              {MOCK.followUps.map((f) => (
-                <li
-                  key={f.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50/60 px-3.5 py-2.5 transition-colors hover:border-blue-200 hover:bg-white dark:border-[#1E1E22] dark:bg-[#09090B]/60 dark:hover:border-blue-800 dark:hover:bg-[#111114]"
-                >
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <CalendarClock
-                      className={`h-4 w-4 shrink-0 ${
-                        f.tone === 'urgent'
-                          ? 'text-red-500'
-                          : f.tone === 'soon'
-                            ? 'text-amber-500'
-                            : 'text-slate-400 dark:text-zinc-500'
-                      }`}
-                      strokeWidth={2}
-                    />
-                    <span className="truncate text-sm text-slate-700 dark:text-zinc-300">{f.title}</span>
-                  </span>
-                  <span className="shrink-0 text-xs font-medium text-slate-500 tabular-nums dark:text-zinc-500">{f.due}</span>
+      <section className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-2" aria-label="Workspace activity and quick actions">
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-[#27272A] dark:bg-[#111114]">
+          <h2 className="text-sm font-semibold"> {role === 'developer' ? 'Tasks' : 'Upcoming Follow-ups'}</h2>
+          {loading ? <p className="mt-4 text-sm text-slate-500">Loading activity...</p> : (role === 'developer' ? tasks.length === 0 : followUps.length === 0) ? (
+            <p className="mt-4 text-sm text-slate-500 dark:text-zinc-400">No activity records yet.</p>
+          ) : role === 'developer' ? (
+            <ul className="mt-3 divide-y divide-slate-100 dark:divide-[#27272A]">
+              {tasks.slice(0, 5).map((task) => <li key={task.id} className="py-3 text-sm"><span className="font-medium">{task.title}</span><span className="ml-2 text-slate-500">{task.status}{task.due_date ? ` · Due ${task.due_date}` : ''}</span></li>)}
+            </ul>
+          ) : (
+            <ul className="mt-3 divide-y divide-slate-100 dark:divide-[#27272A]">
+              {followUps.slice(0, 5).map((followUp) => (
+                <li key={followUp.id} className="flex items-center justify-between gap-3 py-3 text-sm">
+                  <span className="flex min-w-0 items-center gap-2"><CalendarClock className="h-4 w-4 shrink-0 text-blue-600" /><span className="truncate font-medium">{followUp.company} · {followUp.contact}</span></span>
+                  <span className="shrink-0 text-xs text-slate-500">{followUp.due_date}</span>
                 </li>
               ))}
             </ul>
-
-            <h3 className="mt-5 text-xs font-semibold uppercase tracking-[0.12em] text-slate-400 dark:text-zinc-500">Recent Activity</h3>
-            <ul className="mt-2 space-y-3">
-              {MOCK.activity.map((a) => (
-                <li key={a.id} className="flex items-start gap-2.5">
-                  <span className="mt-1 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-blue-50 text-[#2563eb] dark:bg-blue-500/10 dark:text-blue-400">
-                    <Activity className="h-3 w-3" strokeWidth={2.5} />
-                  </span>
-                  <span className="text-sm text-slate-600 dark:text-zinc-400">
-                    {a.text}
-                    <span className="ml-2 whitespace-nowrap text-xs text-slate-400 tabular-nums dark:text-zinc-600">{a.time}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          )}
         </div>
 
-        {/* Quick Actions */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-[#27272A] dark:bg-[#111114]">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-[#FAFAFA]">Quick Actions</h2>
-          <p className="mt-1 text-xs text-slate-500 dark:text-zinc-500">Jump straight into creating records.</p>
+          <h2 className="text-sm font-semibold">Quick Actions</h2>
           <div className="mt-4 space-y-3">
-            {quickActions.map((action) => {
-              const Icon = action.icon
-              return (
-                <Link
-                  key={action.label}
-                  href={action.href}
-                  className="group flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50/60 px-4 py-3.5 transition-all duration-200 hover:-translate-y-px hover:border-blue-300 hover:bg-white hover:shadow-md dark:border-[#1E1E22] dark:bg-[#09090B]/60 dark:hover:border-blue-800 dark:hover:bg-[#111114]"
-                >
-                  <span className="flex items-center gap-3">
-                    <span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-50 text-[#2563eb] transition-colors group-hover:bg-[#2563eb] group-hover:text-white dark:bg-blue-500/10 dark:text-blue-400">
-                      <Icon className="h-4 w-4" strokeWidth={2} />
-                    </span>
-                    <span>
-                      <span className="block text-sm font-medium text-slate-800 dark:text-zinc-200">{action.label}</span>
-                      <span className="block text-xs text-slate-500 dark:text-zinc-500">{action.desc}</span>
-                    </span>
-                  </span>
-                  <ArrowUpRight className="h-4 w-4 text-slate-300 transition-all group-hover:text-[#2563eb] dark:text-zinc-600 dark:group-hover:text-blue-400" strokeWidth={2} />
-                </Link>
-              )
-            })}
+            {quickActions.map((action) => (
+              <Link key={action.label} href={action.href} className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50/60 px-4 py-3 text-sm font-medium transition hover:border-blue-300 hover:bg-white dark:border-[#1E1E22] dark:bg-[#09090B]/60 dark:hover:border-blue-800 dark:hover:bg-[#111114]">
+                {action.label}<ArrowUpRight className="h-4 w-4 text-blue-600" />
+              </Link>
+            ))}
           </div>
         </div>
       </section>

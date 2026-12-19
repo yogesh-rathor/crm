@@ -1,9 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import axios from 'axios'
 import Link from 'next/link'
+import { api } from '../../../lib/api'
 
 interface Client {
   id: string
@@ -16,56 +15,25 @@ interface Client {
 }
 
 export default function ClientsPage() {
-  const router = useRouter()
   const [clients, setClients] = useState<Client[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    const fetchClients = async () => {
-      try {
-        const token = localStorage.getItem('auth_token')
-        if (!token) {
-          router.push('/auth/login')
-          return
-        }
-
-        const response = await axios.get(
-          `${process.env.NEXT_PUBLIC_API_URL}/clients`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-        )
-        setClients(response.data)
-      } catch (err: any) {
-        setError('Failed to load clients')
-        console.error(err)
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    fetchClients()
-  }, [router])
+    api.get<Client[]>('/clients')
+      .then(setClients)
+      .catch((loadError: Error) => setError(loadError.message))
+      .finally(() => setLoading(false))
+  }, [])
 
   const handleDelete = async (clientId: string) => {
     if (!confirm('Are you sure you want to delete this client?')) return
 
     try {
-      const token = localStorage.getItem('auth_token')
-      await axios.delete(
-        `${process.env.NEXT_PUBLIC_API_URL}/clients/${clientId}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      )
-      setClients(clients.filter((c) => c.id !== clientId))
-    } catch (err) {
-      setError('Failed to delete client')
+      await api.delete(`/clients/${clientId}`)
+      setClients((current) => current.filter((c) => c.id !== clientId))
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Failed to delete client')
     }
   }
 
@@ -76,6 +44,7 @@ export default function ClientsPage() {
       case 'inactive':
         return 'bg-gray-100 text-gray-800'
       case 'prospect':
+      case 'lead':
         return 'bg-blue-100 text-blue-800'
       default:
         return 'bg-gray-100 text-gray-800'

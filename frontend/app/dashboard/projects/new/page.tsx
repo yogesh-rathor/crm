@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import axios from 'axios'
 import Link from 'next/link'
+import { api } from '../../../../lib/api'
 
 export default function NewProjectPage() {
   const router = useRouter()
@@ -33,12 +33,6 @@ export default function NewProjectPage() {
     setLoading(true)
 
     try {
-      const token = localStorage.getItem('auth_token')
-      if (!token) {
-        router.push('/auth/login')
-        return
-      }
-
       const submitData = {
         ...formData,
         budget: formData.budget ? parseFloat(formData.budget) : null,
@@ -46,19 +40,11 @@ export default function NewProjectPage() {
         end_date: formData.end_date ? new Date(formData.end_date).toISOString() : null,
       }
 
-      await axios.post(
-        `${process.env.NEXT_PUBLIC_API_URL}/projects`,
-        submitData,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      )
+      await api.post('/projects', submitData)
 
       router.push('/dashboard/projects')
-    } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to create project')
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'Failed to create project')
     } finally {
       setLoading(false)
     }

@@ -15,7 +15,6 @@ interface Lead {
   probability: number
   last_contact?: string
   next_followup?: string
-  conversations: number
   status: string
   notes?: string
 }
@@ -25,6 +24,7 @@ export default function SalesLeadsPage() {
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null)
   const [loading, setLoading] = useState(true)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
     fetchLeads()
@@ -32,9 +32,14 @@ export default function SalesLeadsPage() {
 
   const fetchLeads = async () => {
     setLoading(true)
-    const data = await api.getLeads()
-    setLeads(data || [])
-    setLoading(false)
+    setLoadError('')
+    try {
+      setLeads(await api.getLeads())
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load sales leads.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   const calculateStats = () => {
@@ -70,6 +75,7 @@ export default function SalesLeadsPage() {
           + Add Lead
         </Link>
       </div>
+      {loadError && <p role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{loadError}</p>}
 
       {/* Summary Cards - Mobile Optimized */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-6 mb-8">

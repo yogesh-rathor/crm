@@ -60,4 +60,10 @@ frontend/build/
 # Misc
 .cache/
 *.pem
-backend/
+backend/*
+!backend/main.py
+!backend/.env.example
+!backend/migrations/
+backend/migrations/*
+!backend/migrations/002_workspace_records.sql
+!backend/migrations/003_user_roles.sql

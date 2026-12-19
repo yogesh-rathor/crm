@@ -3,19 +3,20 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { Code2, ClipboardList, UserPlus } from 'lucide-react'
+import { api } from '../../../lib/api'
+
+type Developer = { id: string; name: string; email: string; status: string }
 
 export default function DevelopersPage() {
-  const [developers, setDevelopers] = useState<{ id: string; name: string; details: string }[]>([])
+  const [developers, setDevelopers] = useState<Developer[]>([])
   const [loadError, setLoadError] = useState('')
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('studio_crm_records_developers')
-      setDevelopers(saved ? JSON.parse(saved) : [])
-    } catch (error) {
-      console.error('Unable to load developer records.', error)
-      setLoadError('Developer records could not be loaded from this browser.')
-    }
+    api.get<Developer[]>('/developers')
+      .then(setDevelopers)
+      .catch((error: Error) => setLoadError(error.message))
+      .finally(() => setLoading(false))
   }, [])
 
   return <div className="min-h-screen bg-slate-50 px-6 py-8 text-slate-900 dark:bg-[#09090B] dark:text-zinc-100 sm:px-10">
@@ -27,7 +28,7 @@ export default function DevelopersPage() {
     </div>
     <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 dark:border-[#27272A] dark:bg-[#111114]">
       <h2 className="text-lg font-semibold">Developer directory</h2>
-      {developers.length ? <ul className="mt-4 divide-y divide-slate-100 dark:divide-[#27272A]">{developers.map((developer) => <li key={developer.id} className="py-3"><span className="font-medium">{developer.name}</span><span className="ml-2 text-sm text-slate-500 dark:text-zinc-400">{developer.details}</span></li>)}</ul> : <div className="py-8 text-center"><p className="text-sm text-slate-500 dark:text-zinc-400">No developers added yet. Create a record to start building your team directory.</p><Link href="/dashboard/developers/new" className="mt-4 inline-flex btn-primary">Add your first developer</Link></div>}
+      {loading ? <p className="py-8 text-sm text-slate-500 dark:text-zinc-400">Loading developers...</p> : developers.length ? <ul className="mt-4 divide-y divide-slate-100 dark:divide-[#27272A]">{developers.map((developer) => <li key={developer.id} className="py-3"><span className="font-medium">{developer.name}</span><span className="ml-2 text-sm text-slate-500 dark:text-zinc-400">{developer.email} · {developer.status}</span></li>)}</ul> : <div className="py-8 text-center"><p className="text-sm text-slate-500 dark:text-zinc-400">No developers added yet. Create a record to start building your team directory.</p><Link href="/dashboard/developers/new" className="mt-4 inline-flex btn-primary">Add your first developer</Link></div>}
       {loadError && <p role="alert" className="text-sm text-red-600">{loadError}</p>}
     </section>
   </div>

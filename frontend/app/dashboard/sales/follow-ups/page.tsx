@@ -22,6 +22,7 @@ export default function FollowUpsPage() {
   const [followups, setFollowups] = useState<FollowUp[]>([])
   const [filter, setFilter] = useState('all')
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
     fetchFollowups()
@@ -29,9 +30,14 @@ export default function FollowUpsPage() {
 
   const fetchFollowups = async () => {
     setLoading(true)
-    const data = await api.getFollowUps()
-    setFollowups(data || [])
-    setLoading(false)
+    setLoadError('')
+    try {
+      setFollowups(await api.getFollowUps())
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load follow-ups.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   const filteredFollowUps = followups.filter(fu => {
@@ -75,6 +81,7 @@ export default function FollowUpsPage() {
   return (
     <div className="p-4 md:p-8 pb-20 md:pb-8">
       <h1 className="text-2xl md:text-4xl font-bold text-slate-800 mb-8">⏰ Follow-up Tracker</h1>
+      {loadError && <p role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{loadError}</p>}
 
       {/* Summary Cards - Mobile Optimized */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-6 mb-8">

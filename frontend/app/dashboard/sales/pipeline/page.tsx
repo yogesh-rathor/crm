@@ -16,6 +16,7 @@ interface Lead {
 export default function SalesPipelinePage() {
   const [leads, setLeads] = useState<Lead[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
     fetchLeads()
@@ -23,9 +24,14 @@ export default function SalesPipelinePage() {
 
   const fetchLeads = async () => {
     setLoading(true)
-    const data = await api.getLeads()
-    setLeads(data || [])
-    setLoading(false)
+    setLoadError('')
+    try {
+      setLeads(await api.getLeads())
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load sales leads.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   const stages = ['Qualification', 'Discovery', 'Proposal', 'Negotiation']
@@ -56,6 +62,7 @@ export default function SalesPipelinePage() {
   return (
     <div className="p-4 md:p-8 pb-20 md:pb-8">
       <h1 className="text-2xl md:text-4xl font-bold text-slate-800 mb-8">📊 Sales Pipeline</h1>
+      {loadError && <p role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{loadError}</p>}
 
       {/* Total Value Card */}
       <div className="bg-gradient-to-r from-emerald-50 to-green-50 rounded-lg md:rounded-xl shadow-sm md:shadow-md border border-emerald-200 p-4 md:p-8 mb-8">

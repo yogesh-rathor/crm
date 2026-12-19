@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+import { api } from "../../../lib/api";
 
 type SavedRecord = { id: string; name: string; details: string; createdAt: string };
 
@@ -12,36 +13,72 @@ function titleCase(value: string) {
     .join(" ");
 }
 
+function toRecord(root: string, value: Record<string, unknown>): SavedRecord {
+  if (value.project_id) {
+    return {
+      id: String(value.id),
+      name: String(value.project_id),
+      details: `${value.hours_logged ?? 0} / ${value.hours_allocated ?? 0} hours · ${value.status ?? "assigned"}`,
+      createdAt: String(value.created_at ?? ""),
+    };
+  }
+  const name = value.name ?? value.title ?? value.description ?? value.category ?? "Record";
+  const details = root === "developers"
+    ? value.email ?? (Array.isArray(value.skills) ? value.skills.join(", ") : "")
+    : root === "expenses"
+      ? `${value.amount ?? ""} ${value.category ?? ""}`.trim()
+      : root === "payments"
+        ? `${value.amount ?? ""} ${value.type ?? ""}`.trim()
+      : value.description ?? "";
+  return {
+    id: String(value.id),
+    name: String(name),
+    details: String(details),
+    createdAt: String(value.created_at ?? value.date ?? ""),
+  };
+}
+
 export default function DashboardSectionPage({ params }: { params: { segments: string[] } }) {
   const [records, setRecords] = useState<SavedRecord[]>([]);
   const [recordName, setRecordName] = useState("");
   const [recordDetails, setRecordDetails] = useState("");
   const [error, setError] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
+  const [loading, setLoading] = useState(true);
   const segments = params.segments;
   const root = segments[0] || "dashboard";
   const sectionName = titleCase(root);
   const sectionPath = `/dashboard/${root}`;
+  const subSection = segments[1];
   const isNewRecord = segments[segments.length - 1] === "new";
-  const supportsLocalRecords = root === "developers" || root === "expenses";
-  const storageKey = `studio_crm_records_${root}`;
+  const isAssignmentPage = (root === "developers" && subSection === "assignments") || root === "developer-progress";
+  const supportsRecords = ["developers", "expenses", "payments", "tasks", "developer-progress"].includes(root);
+  const canCreateRecord = supportsRecords && root !== "developer-progress" && !isAssignmentPage;
   const pageTitle = segments
     .filter((segment) => segment !== "new")
     .map(titleCase)
     .join(" ");
-  const entityLabel = root === "expenses" ? "expense" : root === "developers" ? "developer" : "record";
+  const entityLabel = isAssignmentPage ? "assignment" : root === "expenses" ? "expense" : root === "developers" ? "developer" : root === "payments" ? "payment" : "task";
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(storageKey);
-      setRecords(stored ? JSON.parse(stored) as SavedRecord[] : []);
-    } catch (storageError) {
-      console.error("Unable to load saved workspace records.", storageError);
-      setError("Saved records could not be loaded from this browser.");
+    if (!supportsRecords || isNewRecord) {
+      setLoading(false);
+      return;
     }
-  }, [storageKey]);
+    const resourcePath = isAssignmentPage ? "/assignments" : `/${root}`;
+    api.get<Record<string, unknown>[]>(resourcePath)
+      .then((rows) => {
+        const category = root === "payments" ? subSection : undefined;
+        const filteredRows = category && ["developer", "client", "api", "backend"].includes(category)
+          ? rows.filter((row) => String(row.type).toLowerCase() === category)
+          : rows;
+        setRecords(filteredRows.map((row) => toRecord(root, row)));
+      })
+      .catch((loadError: Error) => setError(loadError.message))
+      .finally(() => setLoading(false));
+  }, [isAssignmentPage, isNewRecord, root, subSection, supportsRecords]);
 
-  const saveRecord = (event: FormEvent<HTMLFormElement>) => {
+  const saveRecord = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = recordName.trim();
     if (!name) {
@@ -49,20 +86,20 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
       return;
     }
 
-    const nextRecords = [
-      { id: `${Date.now()}`, name, details: recordDetails.trim(), createdAt: new Date().toLocaleDateString() },
-      ...records,
-    ];
+    setError("");
+    setSavedMessage("");
     try {
-      localStorage.setItem(storageKey, JSON.stringify(nextRecords));
-      setRecords(nextRecords);
+      const body = root === "tasks"
+        ? { title: name, description: recordDetails.trim() }
+        : root === "payments"
+          ? { description: name, type: "Other", amount: Number(recordDetails) || 0 }
+          : { name, details: recordDetails.trim() };
+      await api.post(`/${root}`, body);
       setRecordName("");
       setRecordDetails("");
-      setError("");
-      setSavedMessage(`${titleCase(entityLabel)} saved to this browser.`);
-    } catch (storageError) {
-      console.error("Unable to save workspace record.", storageError);
-      setError("The record could not be saved. Check browser storage and try again.");
+      setSavedMessage(`${titleCase(entityLabel)} saved.`);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : `Unable to save ${entityLabel}.`);
     }
   };
 
@@ -86,11 +123,11 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
           <h2 className="text-lg font-semibold">New {titleCase(entityLabel)}</h2>
           <form onSubmit={saveRecord} className="mt-5 space-y-4">
             <label className="block text-sm font-medium" htmlFor="record-name">
-              {root === "developers" ? "Developer name" : root === "expenses" ? "Expense description" : "Name"}
+              {root === "developers" ? "Developer name" : root === "expenses" ? "Expense description" : root === "payments" ? "Payment description" : "Task title"}
               <input id="record-name" className="input mt-1" value={recordName} onChange={(event) => setRecordName(event.target.value)} required />
             </label>
             <label className="block text-sm font-medium" htmlFor="record-details">
-              {root === "expenses" ? "Amount or category" : root === "developers" ? "Role or email" : "Details"}
+              {root === "expenses" ? "Amount or category" : root === "developers" ? "Email" : root === "payments" ? "Amount" : "Details"}
               <input id="record-details" className="input mt-1" value={recordDetails} onChange={(event) => setRecordDetails(event.target.value)} placeholder="Optional" />
             </label>
             <button type="submit" className="btn-primary">Save {titleCase(entityLabel)}</button>
@@ -102,13 +139,11 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
         <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-[#27272A] dark:bg-[#111114]">
           <h2 className="text-lg font-semibold">{segments.length > 1 ? `${pageTitle} overview` : `${sectionName} overview`}</h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-zinc-400">
-            This section is ready for workspace records. Add and manage information here; records created in this demo are saved locally in your browser.
+            Records shown here are loaded from your StudioCRM workspace.
           </p>
-          <div className="mt-5 flex flex-wrap gap-3">
-            {supportsLocalRecords && <Link href={`${sectionPath}/new`} className="btn-primary">Add {titleCase(entityLabel)}</Link>}
-            <Link href="/dashboard/settings" className="btn-secondary">Workspace settings</Link>
-          </div>
-          {supportsLocalRecords && records.length > 0 && (
+          {canCreateRecord && <Link href={`${sectionPath}/new`} className="mt-5 inline-flex btn-primary">Add {titleCase(entityLabel)}</Link>}
+          {loading ? <p className="mt-6 text-sm text-slate-500 dark:text-zinc-400">Loading records...</p> : null}
+          {supportsRecords && !loading && records.length > 0 && (
             <ul className="mt-6 divide-y divide-slate-100 dark:divide-[#27272A]">
               {records.map((record) => (
                 <li key={record.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -119,7 +154,11 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
             </ul>
           )}
           {error && <p role="alert" className="mt-4 text-sm text-red-600">{error}</p>}
-          {supportsLocalRecords && records.length === 0 && <p className="mt-6 rounded-lg bg-slate-50 p-4 text-sm text-slate-600 dark:bg-[#09090B] dark:text-zinc-400">No local records yet. Use Add {titleCase(entityLabel)} to create one.</p>}
+          {supportsRecords && !loading && records.length === 0 && !error && (
+            <p className="mt-6 rounded-lg bg-slate-50 p-4 text-sm text-slate-600 dark:bg-[#09090B] dark:text-zinc-400">
+              No records yet. Use Add {titleCase(entityLabel)} to create one.
+            </p>
+          )}
         </section>
       )}
     </div>

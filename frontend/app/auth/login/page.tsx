@@ -3,11 +3,13 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { DEMO_EMAIL, DEFAULT_DEMO_PASSWORD, signInDemo } from '../../../lib/demoAuth'
+import { isUserRole, saveAuthSession } from '../../../lib/demoAuth'
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
 export default function LoginPage() {
   const router = useRouter()
-  const [email, setEmail] = useState(DEMO_EMAIL)
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -16,14 +18,48 @@ export default function LoginPage() {
     e.preventDefault()
     setError('')
     setLoading(true)
+
     try {
-      if (!signInDemo(email, password)) {
-        setError(`Invalid email or password. Use ${DEMO_EMAIL} and ${DEFAULT_DEMO_PASSWORD}.`)
+      const query = new URLSearchParams({
+        email: email.trim(),
+        password,
+      }).toString()
+
+      const res = await fetch(`${API_URL}/auth/login?${query}`, {
+        method: 'POST',
+      })
+
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok) {
+        const errMsg = Array.isArray(data.detail)
+          ? data.detail.map((item: any) => item.msg || JSON.stringify(item)).join(', ')
+          : typeof data.detail === 'string'
+            ? data.detail
+            : data.message || 'Invalid email or password'
+        setError(errMsg)
+        return
+      }
+
+      const token = data.access_token || data.token
+      const user = data.user
+      if (!token || !user || !isUserRole(user.role)) {
+        setError('The backend did not return a valid sign-in session and workspace role.')
+        return
+      }
+
+      const saved = saveAuthSession(token, {
+        email: user.email || email.trim(),
+        name: user.name || '',
+        role: user.role,
+      })
+      if (!saved) {
+        setError('Unable to save your sign-in session. Check browser storage and try again.')
         return
       }
       router.replace('/dashboard')
     } catch {
-      setError('Unable to save your sign-in session. Please enable browser storage and try again.')
+      setError('Cannot connect to backend server. Make sure localhost:8000 is running.')
     } finally {
       setLoading(false)
     }
@@ -63,9 +99,6 @@ export default function LoginPage() {
             <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
               Sign in to your StudioCRM account
             </p>
-            <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-              Demo sign-in: {DEMO_EMAIL} / {DEFAULT_DEMO_PASSWORD}
-            </p>
           </div>
 
           {error && (
@@ -83,7 +116,7 @@ export default function LoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full rounded-lg bg-slate-50 dark:bg-[#09090B] border border-zinc-200 dark:border-[#27272A] text-zinc-900 dark:text-zinc-100 px-3 py-2.5 text-sm outline-none focus:border-[#2563eb] placeholder:text-zinc-400 dark:placeholder:text-zinc-600 transition-colors"
-                placeholder={DEMO_EMAIL}
+                placeholder="you@company.com"
                 required
               />
             </div>
@@ -96,7 +129,7 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full rounded-lg bg-slate-50 dark:bg-[#09090B] border border-zinc-200 dark:border-[#27272A] text-zinc-900 dark:text-zinc-100 px-3 py-2.5 text-sm outline-none focus:border-[#2563eb] placeholder:text-zinc-400 dark:placeholder:text-zinc-600 transition-colors"
-                placeholder={DEFAULT_DEMO_PASSWORD}
+                placeholder="Enter your password"
                 required
               />
             </div>
@@ -121,4 +154,3 @@ export default function LoginPage() {
     </div>
   )
 }
-

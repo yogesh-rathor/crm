@@ -10,7 +10,7 @@ Complete reference for all configuration files and environment variables.
 # Supabase Configuration - REQUIRED
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-SUPABASE_JWT_SECRET=your-jwt-secret-key
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 
 # Frontend Configuration
 FRONTEND_URL=http://localhost:3000
@@ -75,7 +75,7 @@ Backend-specific Railway configuration.
   "variables": {
     "SUPABASE_URL": { "description": "Supabase project URL" },
     "SUPABASE_ANON_KEY": { "description": "Supabase anonymous key" },
-    "SUPABASE_JWT_SECRET": { "description": "Supabase JWT secret" }
+    "SUPABASE_SERVICE_ROLE_KEY": { "description": "Supabase service role key" }
   }
 }
 ```
@@ -269,16 +269,16 @@ app.add_middleware(
 
 ## Security Configuration
 
-### JWT Configuration
+### Supabase Auth Token Verification
 
-The backend uses JWT tokens from Supabase for authentication.
+The backend verifies Supabase access tokens with `supabase.auth.get_user(token)`, so both legacy HS256 tokens and newer ECC signing keys are supported without configuring a JWT signing secret.
 
 **How it works:**
 1. User signs up/in with Supabase
 2. Supabase returns JWT token
 3. Frontend stores token in localStorage
 4. Frontend sends token in `Authorization: Bearer {token}` header
-5. Backend verifies token using SUPABASE_JWT_SECRET
+5. Backend verifies the token directly with Supabase Auth
 
 ### HTTPS/SSL
 
@@ -402,7 +402,7 @@ Use Supabase Query Editor to verify connection
 - [ ] All environment variables documented
 - [ ] Railway account created
 - [ ] GitHub repository pushed
-- [ ] Supabase JWT secret is strong
+- [ ] Supabase service role key is configured securely
 - [ ] Frontend URL updated in backend config
 
 **Before production:**

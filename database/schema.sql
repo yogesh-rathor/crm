@@ -6,9 +6,72 @@ CREATE TABLE IF NOT EXISTS public.users (
   email TEXT UNIQUE NOT NULL,
   full_name TEXT,
   avatar_url TEXT,
+  role TEXT NOT NULL DEFAULT 'pending' CHECK (role IN ('owner', 'sales', 'developer', 'pending')),
   created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW())
 );
+
+ALTER TABLE public.users
+  ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'pending';
+
+UPDATE public.users
+SET role = 'pending'
+WHERE role IS NULL;
+
+ALTER TABLE public.users
+  ALTER COLUMN role SET DEFAULT 'pending',
+  ALTER COLUMN role SET NOT NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'users_role_check'
+      AND conrelid = 'public.users'::regclass
+  ) THEN
+    ALTER TABLE public.users
+      ADD CONSTRAINT users_role_check
+      CHECK (role IN ('owner', 'sales', 'developer', 'pending'));
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  INSERT INTO public.users (id, email, full_name, role)
+  VALUES (
+    NEW.id,
+    NEW.email,
+    COALESCE(NEW.raw_user_meta_data ->> 'full_name', NEW.raw_user_meta_data ->> 'name'),
+    'pending'
+  )
+  ON CONFLICT (id) DO NOTHING;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_auth_user();
+
+INSERT INTO public.users (id, email, full_name, role)
+SELECT
+  auth_user.id,
+  auth_user.email,
+  COALESCE(auth_user.raw_user_meta_data ->> 'full_name', auth_user.raw_user_meta_data ->> 'name'),
+  'pending'
+FROM auth.users AS auth_user
+ON CONFLICT (id) DO NOTHING;
+
+-- Run once after creating the owner account:
+-- UPDATE public.users SET role = 'owner' WHERE lower(email) = lower('owner@demo.com');
 
 -- Clients table
 CREATE TABLE IF NOT EXISTS public.clients (
@@ -138,6 +201,38 @@ CREATE TABLE IF NOT EXISTS public.expenses (
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW())
 );
 
+-- Payments table
+CREATE TABLE IF NOT EXISTS public.payments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  amount DECIMAL(15, 2) NOT NULL DEFAULT 0,
+  date DATE NOT NULL DEFAULT CURRENT_DATE,
+  status TEXT NOT NULL DEFAULT 'pending',
+  description TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW())
+);
+
+-- Tasks table
+CREATE TABLE IF NOT EXISTS public.tasks (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed')),
+  due_date DATE,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW())
+);
+
+-- Workspace preferences table
+CREATE TABLE IF NOT EXISTS public.workspace_settings (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW())
+);
+
 -- Enable Row Level Security (RLS)
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.clients ENABLE ROW LEVEL SECURITY;
@@ -148,6 +243,9 @@ ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.developers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assignments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.workspace_settings ENABLE ROW LEVEL SECURITY;
 
 -- RLS Policies
 -- Users can only see their own profile
@@ -155,9 +253,7 @@ CREATE POLICY "Users can view their own profile"
   ON public.users FOR SELECT
   USING (auth.uid() = id);
 
-CREATE POLICY "Users can update their own profile"
-  ON public.users FOR UPDATE
-  USING (auth.uid() = id);
+DROP POLICY IF EXISTS "Users can update their own profile" ON public.users;
 
 -- Users can only see their own data
 CREATE POLICY "Users can view their own clients"
@@ -295,6 +391,21 @@ CREATE POLICY "Users can delete their own expenses"
   ON public.expenses FOR DELETE
   USING (auth.uid() = user_id);
 
+CREATE POLICY "Users can manage their own payments"
+  ON public.payments FOR ALL
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can manage their own tasks"
+  ON public.tasks FOR ALL
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can manage their own workspace settings"
+  ON public.workspace_settings FOR ALL
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
 -- Create indexes for better query performance
 CREATE INDEX idx_clients_user_id ON public.clients(user_id);
 CREATE INDEX idx_leads_user_id ON public.leads(user_id);
@@ -308,3 +419,5 @@ CREATE INDEX idx_developers_user_id ON public.developers(user_id);
 CREATE INDEX idx_assignments_user_id ON public.assignments(user_id);
 CREATE INDEX idx_assignments_project_id ON public.assignments(project_id);
 CREATE INDEX idx_expenses_user_id ON public.expenses(user_id);
+CREATE INDEX idx_payments_user_id ON public.payments(user_id);
+CREATE INDEX idx_tasks_user_id ON public.tasks(user_id);

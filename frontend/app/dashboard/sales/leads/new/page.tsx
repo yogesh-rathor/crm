@@ -249,8 +249,10 @@ export default function NewLeadPage() {
                 className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               >
                 <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-                <option value="lost">Lost</option>
+                <option value="warm">Warm</option>
+                <option value="cold">Cold</option>
+                <option value="closed_won">Closed Won</option>
+                <option value="closed_lost">Closed Lost</option>
               </select>
             </div>
           </div>

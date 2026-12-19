@@ -21,6 +21,7 @@ export default function ConversationsPage() {
   const [selectedCompany, setSelectedCompany] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
     fetchConversations()
@@ -28,18 +29,18 @@ export default function ConversationsPage() {
 
   const fetchConversations = async () => {
     setLoading(true)
-    const data = await api.getLeads()
-    setConversations(data || [])
-
-    // Extract unique companies
-    const uniqueCompanies = Array.from(new Set(data?.map((c: Conversation) => c.company) || []))
-    setCompanies(uniqueCompanies as string[])
-
-    if (uniqueCompanies.length > 0) {
-      setSelectedCompany(uniqueCompanies[0] as string)
+    setLoadError('')
+    try {
+      const data = await api.get<Conversation[]>('/conversations')
+      setConversations(data)
+      const uniqueCompanies = Array.from(new Set(data.map((conversation) => conversation.company)))
+      setCompanies(uniqueCompanies)
+      setSelectedCompany(uniqueCompanies[0] || null)
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load conversations.')
+    } finally {
+      setLoading(false)
     }
-
-    setLoading(false)
   }
 
   const selectedConversations = selectedCompany
@@ -77,6 +78,7 @@ export default function ConversationsPage() {
   return (
     <div className="p-4 md:p-8 pb-20 md:pb-8">
       <h1 className="text-2xl md:text-4xl font-bold text-slate-800 mb-8">💬 Conversation History</h1>
+      {loadError && <p role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{loadError}</p>}
 
       {/* Summary Cards - Mobile Optimized */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-6 mb-8">

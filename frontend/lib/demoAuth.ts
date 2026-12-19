@@ -1,41 +1,80 @@
-export const DEMO_EMAIL = 'demo@demo.com'
-export const DEFAULT_DEMO_PASSWORD = 'demo1'
-export const DEMO_PASSWORD_KEY = 'studio_crm_demo_password'
-export const AUTH_SESSION_COOKIE = 'studio_crm_session'
+export type UserRole = 'owner' | 'sales' | 'developer' | 'pending';
+const ROLES: UserRole[] = ['owner', 'sales', 'developer', 'pending'];
 
-function getCookie(name: string): string | null {
-  if (typeof document === 'undefined') return null
-  const match = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'))
-  return match ? decodeURIComponent(match[1]) : null
+export const AUTH_TOKEN_KEY = 'auth_token';
+export const AUTH_SESSION_COOKIE = 'auth_session';
+
+export function isUserRole(role: unknown): role is UserRole {
+  return typeof role === 'string' && ROLES.includes(role as UserRole);
 }
 
-export function signInDemo(email: string, password: string): boolean {
-  const savedPassword = localStorage.getItem(DEMO_PASSWORD_KEY) || DEFAULT_DEMO_PASSWORD
-  if (email.trim().toLowerCase() !== DEMO_EMAIL || password !== savedPassword) return false
-
-  const token = `demo-session-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  localStorage.setItem('auth_token', token)
-  localStorage.setItem('user', JSON.stringify({ name: 'Demo User', email: DEMO_EMAIL }))
-  document.cookie = `${AUTH_SESSION_COOKIE}=${encodeURIComponent(token)}; path=/; SameSite=Lax`
-  return true
-}
-
-export function updateDemoPassword(currentPassword: string, newPassword: string): boolean {
-  const savedPassword = localStorage.getItem(DEMO_PASSWORD_KEY) || DEFAULT_DEMO_PASSWORD
-  if (currentPassword !== savedPassword) return false
-  localStorage.setItem(DEMO_PASSWORD_KEY, newPassword)
-  return true
+export function saveAuthSession(token: string, user: { email: string; name: string; role: UserRole }): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    if (!token.trim()) return false;
+    window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+    window.localStorage.setItem('user', JSON.stringify(user));
+    window.localStorage.setItem('user_role', user.role);
+    window.localStorage.setItem('demo_auth', 'true');
+    document.cookie = `${AUTH_SESSION_COOKIE}=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Lax`;
+    return true;
+  } catch (err) {
+    console.error('Session save error:', err);
+    return false;
+  }
 }
 
 export function clearAuthSession() {
-  localStorage.removeItem('auth_token')
-  localStorage.removeItem('user')
-  document.cookie = `${AUTH_SESSION_COOKIE}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax`
-  localStorage.removeItem('demo_auth')
-  document.cookie = 'demo_auth=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax'
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage.removeItem(AUTH_TOKEN_KEY);
+    window.localStorage.removeItem('user');
+    window.localStorage.removeItem('user_role');
+    window.localStorage.removeItem('demo_auth');
+    document.cookie = `${AUTH_SESSION_COOKIE}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax`;
+  } catch {
+    // ignore
+  }
 }
 
+export function getUserRole(): UserRole {
+  try {
+    if (typeof window === 'undefined') return 'pending';
+    const role = window.localStorage.getItem('user_role');
+    if (isUserRole(role)) return role;
+    const stored = window.localStorage.getItem('user');
+    if (stored) {
+      const parsed = JSON.parse(stored) as { role?: UserRole };
+      if (isUserRole(parsed.role)) return parsed.role;
+    }
+  } catch {
+    return 'pending';
+  }
+  return 'pending';
+}
+
+export function canAccessPath(role: UserRole, pathname: string): boolean {
+  if (role === 'owner') return pathname === '/dashboard' || pathname.startsWith('/dashboard/');
+  if (pathname === '/dashboard') return true;
+  if (role === 'developer' && pathname === '/dashboard/projects/new') return false;
+  if (role === 'pending') return false;
+
+  const allowedRoots: Record<'sales' | 'developer', string[]> = {
+    sales: ['/dashboard/sales', '/dashboard/clients', '/dashboard/tasks'],
+    developer: ['/dashboard/projects', '/dashboard/developer-progress', '/dashboard/tasks'],
+  };
+  return allowedRoots[role].some((root) => pathname === root || pathname.startsWith(`${root}/`));
+}
 export function isAuthenticated(): boolean {
-  if (typeof window === 'undefined') return false
-  return Boolean(localStorage.getItem('auth_token')) || Boolean(getCookie(AUTH_SESSION_COOKIE))
+  return getAuthToken() !== null;
+}
+
+export function getAuthToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const token = window.localStorage.getItem(AUTH_TOKEN_KEY);
+    return token && token.trim() ? token : null;
+  } catch {
+    return null;
+  }
 }

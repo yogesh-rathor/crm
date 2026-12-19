@@ -135,7 +135,7 @@ npm run dev
    ```
    SUPABASE_URL=your-supabase-url
    SUPABASE_ANON_KEY=your-anon-key
-   SUPABASE_JWT_SECRET=your-jwt-secret
+   SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
    FRONTEND_URL=your-frontend-url
    ```
 
