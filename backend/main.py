@@ -745,11 +745,15 @@ async def update_profile(profile: Dict[str, Any], user_data: dict = Depends(requ
 
 app = CORSMiddleware(
     app=app,
-    allow_origins=allowed_origins,
+    allow_origins=[
+        "https://crm-uc.vercel.app",
+        "http://localhost:3000",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 if __name__ == "__main__":
     import uvicorn
