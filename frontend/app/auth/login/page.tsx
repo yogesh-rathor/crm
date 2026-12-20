@@ -1,22 +1,25 @@
 'use client'
 
-import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { Suspense, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { isUserRole, saveAuthSession } from '../../../lib/demoAuth'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState(searchParams.get('message') || '')
   const [loading, setLoading] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
+    setSuccess('')
     setLoading(true)
 
     try {
@@ -57,9 +60,13 @@ export default function LoginPage() {
         setError('Unable to save your sign-in session. Check browser storage and try again.')
         return
       }
-      router.replace('/dashboard')
+
+      setSuccess('Login successful! Redirecting to dashboard...')
+      setTimeout(() => {
+        router.replace('/dashboard')
+      }, 600)
     } catch {
-      setError('Cannot connect to backend server. Make sure localhost:8000 is running.')
+      setError('Unable to reach the server. Please check your internet connection or try again.')
     } finally {
       setLoading(false)
     }
@@ -100,6 +107,12 @@ export default function LoginPage() {
               Sign in to your StudioCRM account
             </p>
           </div>
+
+          {success && (
+            <div className="p-3 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg text-emerald-700 dark:text-emerald-400 text-sm">
+              {success}
+            </div>
+          )}
 
           {error && (
             <div className="p-3 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg text-red-600 dark:text-red-400 text-sm">
@@ -152,5 +165,13 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-[#09090B]" />}>
+      <LoginForm />
+    </Suspense>
   )
 }
