@@ -12,6 +12,7 @@ from pydantic import BaseModel, EmailStr, Field
 from datetime import datetime
 from typing import Optional, List, Dict, Any, Literal
 import os
+import re
 import sys
 import traceback
 from dotenv import load_dotenv
@@ -184,6 +185,21 @@ def _response_data(response: Any, default: Any = None) -> Any:
         return default
     data = _get_value(response, "data", default)
     return default if data is None else data
+
+
+def _response_rows(response: Any) -> List[dict]:
+    data = _response_data(response, [])
+    if isinstance(data, dict):
+        return [data]
+    return data if isinstance(data, list) else []
+
+
+def _user_code_for_role(role: str, current_code: Optional[str]) -> str:
+    prefixes = {"owner": "OWN", "developer": "DEV", "sales": "SLS", "pending": "USR"}
+    match = re.search(r"(\d+)$", current_code or "")
+    if role not in prefixes or not match:
+        raise ValueError("Cannot preserve the user code sequence")
+    return f"{prefixes[role]}-{match.group(1)}"
 
 
 # Resolve the Supabase identity and its database-backed workspace role.
@@ -502,14 +518,27 @@ async def update_user_role(
     if user_id == get_user_id(user_data) and role_update.role != "owner":
         raise HTTPException(status_code=400, detail="You cannot demote your own owner role")
     try:
-        result = (
+        current_result = (
             supabase.table("users")
-            .update({"role": role_update.role, "updated_at": datetime.utcnow().isoformat()})
+            .select("id, user_code")
             .eq("id", user_id)
-            .select("*")
+            .maybe_single()
             .execute()
         )
-        rows = _response_data(result, [])
+        current_user = _response_data(current_result, {})
+        if not current_user:
+            raise HTTPException(status_code=404, detail="User not found")
+        result = (
+            supabase.table("users")
+            .update({
+                "role": role_update.role,
+                "user_code": _user_code_for_role(role_update.role, current_user.get("user_code")),
+                "updated_at": datetime.utcnow().isoformat(),
+            })
+            .eq("id", user_id)
+            .execute()
+        )
+        rows = _response_rows(result)
         if not isinstance(rows, list) or not rows:
             raise HTTPException(status_code=404, detail="User not found")
         return rows[0]
@@ -565,8 +594,13 @@ async def create_client(client: ClientCreate, user_data: dict = Depends(require_
             "notes": client.notes,
             "created_at": datetime.utcnow().isoformat(),
             "updated_at": datetime.utcnow().isoformat(),
-        }).select("*").execute()
-        return response.data[0]
+        }).execute()
+        rows = _response_rows(response)
+        if not rows:
+            raise HTTPException(status_code=500, detail="Client was created but the saved record could not be loaded")
+        return rows[0]
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -582,8 +616,13 @@ async def update_client(client_id: str, client: ClientCreate, user_data: dict = 
             "notes": client.notes,
             "updated_at": datetime.utcnow().isoformat(),
         })
-        response = scope_to_user(response.eq("id", client_id), user_data).select("*").execute()
-        return response.data[0]
+        response = scope_to_user(response.eq("id", client_id), user_data).execute()
+        rows = _response_rows(response)
+        if not rows:
+            raise HTTPException(status_code=404, detail="Client not found")
+        return rows[0]
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -672,11 +711,16 @@ async def create_project(project: ProjectCreate, user_data: dict = Depends(requi
             "end_date": project.end_date.date().isoformat() if project.end_date else None,
             "created_at": datetime.utcnow().isoformat(),
             "updated_at": datetime.utcnow().isoformat(),
-        }).select("*").execute()
-        created_project = response.data[0]
+        }).execute()
+        rows = _response_rows(response)
+        if not rows:
+            raise HTTPException(status_code=500, detail="Project was created but the saved record could not be loaded")
+        created_project = rows[0]
         _sync_project_assignments(created_project["id"], project.developer_ids, user_data)
         created_project["assigned_developer_ids"] = project.developer_ids
         return created_project
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -694,12 +738,13 @@ async def update_project(project_id: str, project: ProjectCreate, user_data: dic
             "start_date": project.start_date.date().isoformat() if project.start_date else None,
             "end_date": project.end_date.date().isoformat() if project.end_date else None,
             "updated_at": datetime.utcnow().isoformat(),
-        }).eq("id", project_id).select("*").execute()
-        if not response.data:
+        }).eq("id", project_id).execute()
+        rows = _response_rows(response)
+        if not rows:
             raise HTTPException(status_code=404, detail="Project not found")
         _sync_project_assignments(project_id, project.developer_ids, user_data)
-        response.data[0]["assigned_developer_ids"] = project.developer_ids
-        return response.data[0]
+        rows[0]["assigned_developer_ids"] = project.developer_ids
+        return rows[0]
     except HTTPException:
         raise
     except Exception as e:
@@ -778,8 +823,11 @@ async def convert_lead_to_client(lead_id: str, user_data: dict = Depends(require
                 "company": lead.get("company"),
                 "status": "active",
                 "notes": lead.get("notes"),
-            }).select("*").execute()
-            client = client_result.data[0]
+            }).execute()
+            client_rows = _response_rows(client_result)
+            if not client_rows:
+                raise HTTPException(status_code=500, detail="Client was created but the saved record could not be loaded")
+            client = client_rows[0]
 
         updated_lead = scope_to_user(
             supabase.table("leads").update({
@@ -787,10 +835,11 @@ async def convert_lead_to_client(lead_id: str, user_data: dict = Depends(require
                 "updated_at": datetime.utcnow().isoformat(),
             }).eq("id", lead_id),
             user_data,
-        ).select("*").execute()
-        if not updated_lead.data:
+        ).execute()
+        updated_lead_rows = _response_rows(updated_lead)
+        if not updated_lead_rows:
             raise HTTPException(status_code=404, detail="Lead not found")
-        return {"lead": updated_lead.data[0], "client": client}
+        return {"lead": updated_lead_rows[0], "client": client}
     except HTTPException:
         raise
     except Exception as e:
@@ -889,8 +938,13 @@ async def create_followup(followup: Dict[str, Any], user_data: dict = Depends(re
         "last_contact": followup.get("last_contact") or None,
     }
     try:
-        result = supabase.table("followups").insert(values).select("*").execute()
-        return enrich_record_links(result.data)[0]
+        result = supabase.table("followups").insert(values).execute()
+        rows = _response_rows(result)
+        if not rows:
+            raise HTTPException(status_code=500, detail="Follow-up was created but the saved record could not be loaded")
+        return enrich_record_links(rows)[0]
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -918,8 +972,13 @@ async def create_developer(developer: Dict[str, Any], user_data: dict = Depends(
     if not values["name"] or not values["email"]:
         raise HTTPException(status_code=422, detail="Developer name and email are required")
     try:
-        result = supabase.table("developers").insert(values).select("*").execute()
-        return result.data[0]
+        result = supabase.table("developers").insert(values).execute()
+        rows = _response_rows(result)
+        if not rows:
+            raise HTTPException(status_code=500, detail="Developer was created but the saved record could not be loaded")
+        return rows[0]
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -1043,8 +1102,13 @@ async def create_payment(payment: Dict[str, Any], user_data: dict = Depends(requ
         "description": payment.get("description") or payment.get("name") or "",
     }
     try:
-        result = supabase.table("payments").insert(values).select("*").execute()
-        return result.data[0]
+        result = supabase.table("payments").insert(values).execute()
+        rows = _response_rows(result)
+        if not rows:
+            raise HTTPException(status_code=500, detail="Payment was created but the saved record could not be loaded")
+        return rows[0]
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -1056,10 +1120,11 @@ async def update_payment(payment_id: str, payment: Dict[str, Any], user_data: di
         values["currency"] = validate_currency(payment["currency"])
     values["updated_at"] = datetime.utcnow().isoformat()
     try:
-        result = supabase.table("payments").update(values).eq("id", payment_id).select("*").execute()
-        if not result.data:
+        result = supabase.table("payments").update(values).eq("id", payment_id).execute()
+        rows = _response_rows(result)
+        if not rows:
             raise HTTPException(status_code=404, detail="Payment not found")
-        return result.data[0]
+        return rows[0]
     except HTTPException:
         raise
     except Exception as e:
@@ -1094,8 +1159,13 @@ async def create_task(task: Dict[str, Any], user_data: dict = Depends(require_ro
     if not values["title"]:
         raise HTTPException(status_code=422, detail="Task title is required")
     try:
-        result = supabase.table("tasks").insert(values).select("*").execute()
-        return enrich_record_links(result.data)[0]
+        result = supabase.table("tasks").insert(values).execute()
+        rows = _response_rows(result)
+        if not rows:
+            raise HTTPException(status_code=500, detail="Task was created but the saved record could not be loaded")
+        return enrich_record_links(rows)[0]
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -1168,9 +1238,9 @@ async def update_profile(profile: Dict[str, Any], user_data: dict = Depends(requ
             "email": email,
             "full_name": name,
             "updated_at": datetime.utcnow().isoformat(),
-        }).select("id, user_code").execute()
-        rows = _response_data(result, [])
-        if not isinstance(rows, list) or not rows:
+        }).execute()
+        rows = _response_rows(result)
+        if not rows:
             raise HTTPException(status_code=500, detail="Unable to load updated user profile")
         return {
             "id": rows[0]["id"],
@@ -1178,6 +1248,8 @@ async def update_profile(profile: Dict[str, Any], user_data: dict = Depends(requ
             "name": name,
             "email": email,
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 

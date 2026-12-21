@@ -147,7 +147,7 @@ export default function SettingsPage() {
     setSavingRoleId(userId);
     try {
       const updated = await api.put<WorkspaceUser>(`/users/${encodeURIComponent(userId)}/role`, { role: value });
-      setUsers((current) => current.map((user) => user.id === userId ? { ...user, role: updated.role } : user));
+      setUsers((current) => current.map((user) => user.id === userId ? { ...user, role: updated.role, user_code: updated.user_code } : user));
     } catch (saveError) {
       setTeamError(saveError instanceof Error ? saveError.message : "Unable to update this user's role.");
     } finally {
@@ -200,7 +200,7 @@ export default function SettingsPage() {
                         <span className="block font-medium">{user.full_name || "New user"}</span>
                         <span className="text-xs text-zinc-500 dark:text-zinc-400">{user.email}</span>
                       </td>
-                      <td className="px-3 py-3"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 dark:bg-zinc-800 dark:text-zinc-300">{user.role === "developer" ? user.dev_code || user.user_code || "—" : user.user_code || "—"}</span></td>
+                      <td className="px-3 py-3"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 dark:bg-zinc-800 dark:text-zinc-300">{user.user_code || "—"}</span></td>
                       <td className="px-3 py-3 text-zinc-500 dark:text-zinc-400">
                         {user.created_at ? new Date(user.created_at).toLocaleDateString() : "—"}
                       </td>
