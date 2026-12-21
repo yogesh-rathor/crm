@@ -61,6 +61,6 @@ export function ThemeToggleButton({ className = '' }: { className?: string }) {
 
 export default function ThemeToggle() {
   const pathname = usePathname()
-  if (pathname === '/dashboard') return null
+  if (pathname.startsWith('/dashboard')) return null
   return <ThemeToggleButton className="fixed right-4 top-4 z-50 backdrop-blur" />
 }

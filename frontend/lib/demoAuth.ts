@@ -56,12 +56,14 @@ export function getUserRole(): UserRole {
 export function canAccessPath(role: UserRole, pathname: string): boolean {
   if (role === 'owner') return pathname === '/dashboard' || pathname.startsWith('/dashboard/');
   if (pathname === '/dashboard') return true;
+  if (pathname === '/dashboard/search') return role !== 'pending';
   if (role === 'developer' && pathname === '/dashboard/projects/new') return false;
+  if (role === 'developer' && (pathname === '/dashboard/developers/new' || pathname === '/dashboard/developers/assignments/new')) return false;
   if (role === 'pending') return false;
 
   const allowedRoots: Record<'sales' | 'developer', string[]> = {
     sales: ['/dashboard/sales', '/dashboard/clients', '/dashboard/tasks'],
-    developer: ['/dashboard/projects', '/dashboard/developer-progress', '/dashboard/tasks'],
+    developer: ['/dashboard/projects', '/dashboard/developer-progress', '/dashboard/developers', '/dashboard/tasks'],
   };
   return allowedRoots[role].some((root) => pathname === root || pathname.startsWith(`${root}/`));
 }

@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "../../../lib/api";
 import { CURRENCY_OPTIONS, type CurrencyCode, formatMoney, getWorkspaceCurrency } from "../../../lib/money";
+import { getUserRole, type UserRole } from "../../../lib/demoAuth";
 
 type SavedRecord = { id: string; name: string; details: string; createdAt: string };
 
@@ -49,6 +50,7 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
   const [error, setError] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
   const [loading, setLoading] = useState(true);
+  const [userRole, setUserRole] = useState<UserRole>("pending");
   const segments = params.segments;
   const root = segments[0] || "dashboard";
   const sectionName = titleCase(root);
@@ -57,7 +59,7 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
   const isNewRecord = segments[segments.length - 1] === "new";
   const isAssignmentPage = (root === "developers" && subSection === "assignments") || root === "developer-progress";
   const supportsRecords = ["developers", "expenses", "payments", "tasks", "developer-progress"].includes(root);
-  const canCreateRecord = supportsRecords && root !== "developer-progress" && (!isAssignmentPage || root === "developers");
+  const canCreateRecord = supportsRecords && root !== "developer-progress" && (root === "tasks" || userRole === "owner") && (!isAssignmentPage || userRole === "owner");
   const pageTitle = segments
     .filter((segment) => segment !== "new")
     .map(titleCase)
@@ -66,6 +68,7 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
 
   useEffect(() => {
     setCurrency(getWorkspaceCurrency());
+    setUserRole(getUserRole());
   }, []);
 
   useEffect(() => {

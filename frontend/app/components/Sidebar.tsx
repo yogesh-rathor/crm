@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { canAccessPath, clearAuthSession, getUserRole, type UserRole } from '../../lib/demoAuth'
+import { ThemeToggleButton } from './ThemeToggle'
 import type { LucideIcon } from 'lucide-react'
 import {
   BarChart3,
@@ -177,7 +178,7 @@ export default function Sidebar() {
   }, [pathname])
 
   return (
-    <div className={`sleek-scroll fixed left-0 top-0 z-40 w-full overflow-y-auto bg-[#09090B] text-white shadow-xl transition-all md:flex md:h-screen md:w-64 md:flex-col md:max-h-screen ${mobileOpen ? 'max-h-screen' : 'max-h-14'}`}>
+    <div className={`sleek-scroll fixed left-0 top-0 z-40 w-full overflow-y-auto bg-[#09090B] text-white shadow-xl transition-all md:hidden ${mobileOpen ? 'max-h-screen' : 'max-h-14'}`}>
       {/* Logo */}
       <div className="flex shrink-0 items-center justify-between border-b border-[#27272A] bg-[#09090B] px-5 py-3 md:block md:px-6 md:py-6">
         <Link href="/dashboard" className="block">
@@ -257,14 +258,15 @@ export default function Sidebar() {
       </nav>
 
       {/* Logout Button */}
-      <div className="shrink-0 border-t border-[#27272A] bg-[#09090B] p-4">
+      <div className="flex shrink-0 items-center gap-3 border-t border-[#27272A] bg-[#09090B] p-4">
         <button
           onClick={handleLogout}
-          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-400 transition-colors hover:bg-[#111114] hover:text-white"
+          className="flex flex-1 items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-400 transition-colors hover:bg-[#111114] hover:text-white"
         >
           <LogOut className="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
           Sign out
         </button>
+        <ThemeToggleButton />
       </div>
     </div>
   )
