@@ -25,14 +25,14 @@ export default function LeadsImportPage() {
     } catch { setMessage('Could not export leads. Please try again.') }
   }
 
-  return <div className="min-h-screen bg-[#f6f7f9] px-6 py-8 sm:px-10">
+  return <div className="min-h-screen bg-[#f6f7f9] px-6 py-8 text-slate-900 dark:bg-[#09090B] dark:text-zinc-100 sm:px-10">
     <p className="mb-2 text-sm font-semibold uppercase tracking-[0.16em] text-blue-700">Sales</p>
-    <h1 className="text-3xl font-bold tracking-tight text-slate-900">Lead import & export</h1>
-    <p className="mt-2 text-slate-500">Move your real lead records in and out of the workspace.</p>
-    {message && <p role="status" className="mt-5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">{message}</p>}
+    <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-zinc-100">Lead import & export</h1>
+    <p className="mt-2 text-slate-500 dark:text-zinc-400">Move your real lead records in and out of the workspace.</p>
+    {message && <p role="status" className="mt-5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 dark:border-[#27272A] dark:bg-[#111114] dark:text-zinc-300">{message}</p>}
     <div className="mt-8 grid gap-5 lg:grid-cols-2">
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-semibold text-slate-900">Import leads</h2><p className="mt-2 text-sm leading-6 text-slate-500">Spreadsheet import is not connected yet. Add individual leads from the leads page; uploaded files will not be marked as imported until they are saved to your records.</p><Link href="/dashboard/sales/leads" className="mt-5 inline-flex btn-secondary">Go to leads</Link></section>
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-semibold text-slate-900">Export leads</h2><p className="mt-2 text-sm leading-6 text-slate-500">Download current lead records as a CSV file.</p><button onClick={handleExport} className="mt-5 btn-primary">Download CSV</button></section>
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-[#27272A] dark:bg-[#111114]"><h2 className="text-lg font-semibold text-slate-900 dark:text-zinc-100">Import leads</h2><p className="mt-2 text-sm leading-6 text-slate-500 dark:text-zinc-400">Spreadsheet import is not connected yet. Add individual leads from the leads page; uploaded files will not be marked as imported until they are saved to your records.</p><Link href="/dashboard/sales/leads" className="mt-5 inline-flex btn-secondary">Go to leads</Link></section>
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-[#27272A] dark:bg-[#111114]"><h2 className="text-lg font-semibold text-slate-900 dark:text-zinc-100">Export leads</h2><p className="mt-2 text-sm leading-6 text-slate-500 dark:text-zinc-400">Download current lead records as a CSV file.</p><button onClick={handleExport} className="mt-5 btn-primary">Download CSV</button></section>
     </div>
   </div>
 }

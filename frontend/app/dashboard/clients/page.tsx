@@ -40,14 +40,14 @@ export default function ClientsPage() {
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'active':
-        return 'bg-green-100 text-green-800'
+        return 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300'
       case 'inactive':
-        return 'bg-gray-100 text-gray-800'
+        return 'bg-gray-100 text-gray-800 dark:bg-zinc-800 dark:text-zinc-300'
       case 'prospect':
       case 'lead':
-        return 'bg-blue-100 text-blue-800'
+        return 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
       default:
-        return 'bg-gray-100 text-gray-800'
+        return 'bg-gray-100 text-gray-800 dark:bg-zinc-800 dark:text-zinc-300'
     }
   }
 
@@ -60,13 +60,13 @@ export default function ClientsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-[#09090B] dark:text-zinc-100">
       {/* Header */}
-      <header className="bg-white shadow">
+      <header className="bg-white shadow dark:bg-[#111114]">
         <div className="max-w-7xl mx-auto px-4 py-6 flex justify-between items-center">
           <div>
-            <h1 className="text-3xl font-bold text-gray-800">Clients</h1>
-            <p className="text-gray-600">Manage your clients</p>
+            <h1 className="text-3xl font-bold text-gray-800 dark:text-zinc-100">Clients</h1>
+            <p className="text-gray-600 dark:text-zinc-400">Manage your clients</p>
           </div>
           <div className="flex gap-4">
             <Link href="/dashboard" className="btn-secondary">
@@ -82,14 +82,14 @@ export default function ClientsPage() {
       {/* Main content */}
       <main className="max-w-7xl mx-auto px-4 py-12">
         {error && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
+          <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-400">
             {error}
           </div>
         )}
 
         {clients.length === 0 ? (
           <div className="card text-center py-12">
-            <p className="text-gray-500 mb-4">No clients yet.</p>
+            <p className="mb-4 text-gray-500 dark:text-zinc-400">No clients yet.</p>
             <Link href="/dashboard/clients/new" className="btn-primary inline-block">
               Add your first client
             </Link>
@@ -97,23 +97,23 @@ export default function ClientsPage() {
         ) : (
           <div className="overflow-x-auto card">
             <table className="w-full">
-              <thead className="bg-gray-50 border-b">
+              <thead className="border-b bg-gray-50 dark:border-[#27272A] dark:bg-[#09090B]">
                 <tr>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Name</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Email</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Company</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Phone</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Status</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Actions</th>
+                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 dark:text-zinc-300">Name</th>
+                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 dark:text-zinc-300">Email</th>
+                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 dark:text-zinc-300">Company</th>
+                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 dark:text-zinc-300">Phone</th>
+                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 dark:text-zinc-300">Status</th>
+                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 dark:text-zinc-300">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {clients.map((client) => (
-                  <tr key={client.id} className="border-b hover:bg-gray-50">
-                    <td className="px-6 py-4 text-sm font-medium text-gray-900">{client.name}</td>
-                    <td className="px-6 py-4 text-sm text-gray-600">{client.email}</td>
-                    <td className="px-6 py-4 text-sm text-gray-600">{client.company || '-'}</td>
-                    <td className="px-6 py-4 text-sm text-gray-600">{client.phone || '-'}</td>
+                  <tr key={client.id} className="border-b hover:bg-gray-50 dark:border-[#27272A] dark:hover:bg-[#1A1A1E]">
+                    <td className="px-6 py-4 text-sm font-medium text-gray-900 dark:text-zinc-100">{client.name}</td>
+                    <td className="px-6 py-4 text-sm text-gray-600 dark:text-zinc-400">{client.email}</td>
+                    <td className="px-6 py-4 text-sm text-gray-600 dark:text-zinc-400">{client.company || '-'}</td>
+                    <td className="px-6 py-4 text-sm text-gray-600 dark:text-zinc-400">{client.phone || '-'}</td>
                     <td className="px-6 py-4 text-sm">
                       <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(client.status)}`}>
                         {client.status}

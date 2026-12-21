@@ -33,7 +33,7 @@ const DEFAULT_SETTINGS: SettingsData = {
 };
 
 const inputClass =
-  "mt-1 w-full rounded-lg border border-zinc-200 bg-slate-50 px-3 py-2 text-sm text-zinc-900 outline-none transition-colors focus:border-blue-600 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-100";
+  "mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none transition-colors focus:border-blue-600 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-100";
 
 export default function SettingsPage() {
   const router = useRouter();

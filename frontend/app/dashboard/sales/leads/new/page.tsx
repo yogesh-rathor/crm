@@ -74,7 +74,7 @@ export default function NewLeadPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-4 md:p-8">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-4 text-slate-900 dark:from-[#09090B] dark:to-[#111114] dark:text-zinc-100 md:p-8">
       <div className="max-w-2xl mx-auto">
         {/* Header */}
         <div className="mb-8">
@@ -84,24 +84,24 @@ export default function NewLeadPage() {
           >
             ← Back to Leads
           </Link>
-          <h1 className="text-3xl md:text-4xl font-bold text-slate-900">Add New Lead</h1>
-          <p className="text-slate-600 mt-2">Create a new sales lead to track in your CRM</p>
+          <h1 className="text-3xl font-bold text-slate-900 dark:text-zinc-100 md:text-4xl">Add New Lead</h1>
+          <p className="mt-2 text-slate-600 dark:text-zinc-400">Create a new sales lead to track in your CRM</p>
         </div>
 
         {/* Error Message */}
         {error && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg">
-            <p className="text-red-800 font-medium">Error</p>
-            <p className="text-red-700 text-sm mt-1">{error}</p>
+          <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950/50">
+            <p className="font-medium text-red-800 dark:text-red-300">Error</p>
+            <p className="mt-1 text-sm text-red-700 dark:text-red-400">{error}</p>
           </div>
         )}
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow-md border border-slate-200 p-6 md:p-8">
+        <form onSubmit={handleSubmit} className="rounded-xl border border-slate-200 bg-white p-6 shadow-md dark:border-[#27272A] dark:bg-[#111114] md:p-8">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Company */}
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">
+              <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-zinc-300">
                 Company Name *
               </label>
               <input
@@ -117,7 +117,7 @@ export default function NewLeadPage() {
 
             {/* Contact Name */}
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">
+              <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-zinc-300">
                 Contact Person *
               </label>
               <input
@@ -133,7 +133,7 @@ export default function NewLeadPage() {
 
             {/* Email */}
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">
+              <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-zinc-300">
                 Email *
               </label>
               <input
@@ -149,7 +149,7 @@ export default function NewLeadPage() {
 
             {/* Phone */}
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">
+              <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-zinc-300">
                 Phone
               </label>
               <input
@@ -164,7 +164,7 @@ export default function NewLeadPage() {
 
             {/* Deal Value */}
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">
+              <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-zinc-300">
                 Deal Value ($)
               </label>
               <input
@@ -181,7 +181,7 @@ export default function NewLeadPage() {
 
             {/* Stage */}
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">
+              <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-zinc-300">
                 Stage
               </label>
               <select
@@ -200,7 +200,7 @@ export default function NewLeadPage() {
 
             {/* Probability */}
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">
+              <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-zinc-300">
                 Win Probability (%)
               </label>
               <input
@@ -217,7 +217,7 @@ export default function NewLeadPage() {
 
             {/* Source */}
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">
+              <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-zinc-300">
                 Lead Source
               </label>
               <select
@@ -239,7 +239,7 @@ export default function NewLeadPage() {
 
             {/* Status */}
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">
+              <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-zinc-300">
                 Status
               </label>
               <select
@@ -259,7 +259,7 @@ export default function NewLeadPage() {
 
           {/* Notes */}
           <div className="mt-6">
-            <label className="block text-sm font-semibold text-slate-700 mb-2">
+            <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-zinc-300">
               Notes
             </label>
             <textarea

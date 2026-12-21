@@ -43,12 +43,12 @@ export default function NewClientPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-[#09090B] dark:text-zinc-100">
       {/* Header */}
-      <header className="bg-white shadow">
+      <header className="bg-white shadow dark:bg-[#111114]">
         <div className="max-w-7xl mx-auto px-4 py-6">
-          <h1 className="text-3xl font-bold text-gray-800">Add New Client</h1>
-          <p className="text-gray-600">Create a new client profile</p>
+          <h1 className="text-3xl font-bold text-gray-800 dark:text-zinc-100">Add New Client</h1>
+          <p className="text-gray-600 dark:text-zinc-400">Create a new client profile</p>
         </div>
       </header>
 
@@ -56,7 +56,7 @@ export default function NewClientPage() {
       <main className="max-w-2xl mx-auto px-4 py-12">
         <div className="card">
           {error && (
-            <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
+            <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-400">
               {error}
             </div>
           )}
@@ -64,7 +64,7 @@ export default function NewClientPage() {
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="grid md:grid-cols-2 gap-6">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Name *</label>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">Name *</label>
                 <input
                   type="text"
                   name="name"
@@ -77,7 +77,7 @@ export default function NewClientPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Email *</label>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">Email *</label>
                 <input
                   type="email"
                   name="email"
@@ -90,7 +90,7 @@ export default function NewClientPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Phone</label>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">Phone</label>
                 <input
                   type="tel"
                   name="phone"
@@ -102,7 +102,7 @@ export default function NewClientPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Company</label>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">Company</label>
                 <input
                   type="text"
                   name="company"
@@ -114,7 +114,7 @@ export default function NewClientPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Status</label>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">Status</label>
                 <select
                   name="status"
                   value={formData.status}
@@ -129,7 +129,7 @@ export default function NewClientPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Notes</label>
+              <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">Notes</label>
               <textarea
                 name="notes"
                 value={formData.notes}

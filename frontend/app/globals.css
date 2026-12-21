@@ -46,6 +46,32 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+@layer base {
+  input,
+  select,
+  textarea,
+  option {
+    @apply border-zinc-300 bg-white text-zinc-900;
+  }
+
+  .dark input,
+  .dark select,
+  .dark textarea,
+  .dark option {
+    @apply border-[#27272A] bg-[#09090B] text-zinc-100;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    @apply text-zinc-400;
+  }
+
+  .dark input::placeholder,
+  .dark textarea::placeholder {
+    @apply text-zinc-500;
+  }
+}
+
 /* Sleek thin scrollbar (global) */
 * {
   scrollbar-width: thin;
@@ -104,7 +130,21 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   }
 
   .input {
-    @apply w-full px-4 py-2.5 border border-slate-300 rounded-xl bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500;
+    @apply w-full px-4 py-2.5 border border-zinc-300 rounded-xl bg-white text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500;
+  }
+}
+
+@layer components {
+  .dark .btn-secondary {
+    @apply border-[#27272A] bg-[#111114] text-zinc-200 hover:bg-[#1A1A1E];
+  }
+
+  .dark .card {
+    @apply border-[#27272A] bg-[#111114];
+  }
+
+  .dark .input {
+    @apply border-[#27272A] bg-[#09090B] text-zinc-100 placeholder:text-zinc-500;
   }
 }
 

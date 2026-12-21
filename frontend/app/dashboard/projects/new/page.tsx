@@ -51,12 +51,12 @@ export default function NewProjectPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-[#09090B] dark:text-zinc-100">
       {/* Header */}
-      <header className="bg-white shadow">
+      <header className="bg-white shadow dark:bg-[#111114]">
         <div className="max-w-7xl mx-auto px-4 py-6">
-          <h1 className="text-3xl font-bold text-gray-800">Add New Project</h1>
-          <p className="text-gray-600">Create a new project</p>
+          <h1 className="text-3xl font-bold text-gray-800 dark:text-zinc-100">Add New Project</h1>
+          <p className="text-gray-600 dark:text-zinc-400">Create a new project</p>
         </div>
       </header>
 
@@ -64,7 +64,7 @@ export default function NewProjectPage() {
       <main className="max-w-2xl mx-auto px-4 py-12">
         <div className="card">
           {error && (
-            <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
+            <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-400">
               {error}
             </div>
           )}
@@ -72,7 +72,7 @@ export default function NewProjectPage() {
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="grid md:grid-cols-2 gap-6">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Project Name *</label>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">Project Name *</label>
                 <input
                   type="text"
                   name="name"
@@ -85,7 +85,7 @@ export default function NewProjectPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Client ID *</label>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">Client ID *</label>
                 <input
                   type="text"
                   name="client_id"
@@ -98,7 +98,7 @@ export default function NewProjectPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Status</label>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">Status</label>
                 <select
                   name="status"
                   value={formData.status}
@@ -113,7 +113,7 @@ export default function NewProjectPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Budget</label>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">Budget</label>
                 <input
                   type="number"
                   name="budget"
@@ -126,7 +126,7 @@ export default function NewProjectPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Start Date</label>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">Start Date</label>
                 <input
                   type="date"
                   name="start_date"
@@ -137,7 +137,7 @@ export default function NewProjectPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">End Date</label>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">End Date</label>
                 <input
                   type="date"
                   name="end_date"
@@ -149,7 +149,7 @@ export default function NewProjectPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
+              <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">Description</label>
               <textarea
                 name="description"
                 value={formData.description}
