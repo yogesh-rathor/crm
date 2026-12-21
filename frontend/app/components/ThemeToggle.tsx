@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from 'react'
 import { Moon, Sun } from 'lucide-react'
+import { usePathname } from 'next/navigation'
 
 export const THEME_STORAGE_KEY = 'theme'
 export const THEME_CHANGE_EVENT = 'themechange'
 
 export function getStoredTheme(): 'dark' | 'light' {
-  if (typeof window === 'undefined') return 'dark'
-  return localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark'
+  if (typeof window === 'undefined') return 'light'
+  return localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light'
 }
 
 export function applyTheme(theme: 'dark' | 'light') {
@@ -19,7 +20,7 @@ export function applyTheme(theme: 'dark' | 'light') {
 }
 
 export function useTheme() {
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark')
+  const [theme, setTheme] = useState<'dark' | 'light'>('light')
 
   useEffect(() => {
     setTheme(getStoredTheme())
@@ -38,7 +39,7 @@ export function useTheme() {
   return { theme, toggleTheme }
 }
 
-export default function ThemeToggle() {
+export function ThemeToggleButton({ className = '' }: { className?: string }) {
   const { theme, toggleTheme } = useTheme()
 
   return (
@@ -47,7 +48,7 @@ export default function ThemeToggle() {
       onClick={toggleTheme}
       aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
       title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-      className="fixed right-4 top-4 z-50 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white/90 text-zinc-700 shadow-lg backdrop-blur transition-colors duration-200 hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#111114]/90 dark:text-zinc-300 dark:hover:border-zinc-500 dark:hover:text-white"
+      className={`flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 shadow-sm transition-colors duration-200 hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#111114] dark:text-zinc-300 dark:hover:border-zinc-500 dark:hover:text-white ${className}`}
     >
       {theme === 'dark' ? (
         <Sun className="h-4 w-4" strokeWidth={2} />
@@ -56,4 +57,10 @@ export default function ThemeToggle() {
       )}
     </button>
   )
+}
+
+export default function ThemeToggle() {
+  const pathname = usePathname()
+  if (pathname === '/dashboard') return null
+  return <ThemeToggleButton className="fixed right-4 top-4 z-50 backdrop-blur" />
 }

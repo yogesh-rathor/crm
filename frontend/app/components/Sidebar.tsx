@@ -43,6 +43,12 @@ export default function Sidebar() {
   const [expandedMenu, setExpandedMenu] = useState<string | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
 
+  useEffect(() => {
+    const openMenu = () => setMobileOpen(true)
+    window.addEventListener('studio:open-menu', openMenu)
+    return () => window.removeEventListener('studio:open-menu', openMenu)
+  }, [])
+
   const isActive = (path: string, exact = false) =>
     exact ? pathname === path : pathname === path || pathname.startsWith(path + '/')
 
