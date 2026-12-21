@@ -6,6 +6,7 @@ import { api } from '../../../lib/api'
 
 interface Client {
   id: string
+  client_code?: string
   name: string
   email: string
   company: string
@@ -99,6 +100,7 @@ export default function ClientsPage() {
             <table className="w-full">
               <thead className="border-b bg-gray-50 dark:border-[#27272A] dark:bg-[#09090B]">
                 <tr>
+                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 dark:text-zinc-300">Client Code</th>
                   <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 dark:text-zinc-300">Name</th>
                   <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 dark:text-zinc-300">Email</th>
                   <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 dark:text-zinc-300">Company</th>
@@ -110,6 +112,7 @@ export default function ClientsPage() {
               <tbody>
                 {clients.map((client) => (
                   <tr key={client.id} className="border-b hover:bg-gray-50 dark:border-[#27272A] dark:hover:bg-[#1A1A1E]">
+                    <td className="px-6 py-4"><span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300">{client.client_code || '—'}</span></td>
                     <td className="px-6 py-4 text-sm font-medium text-gray-900 dark:text-zinc-100">{client.name}</td>
                     <td className="px-6 py-4 text-sm text-gray-600 dark:text-zinc-400">{client.email}</td>
                     <td className="px-6 py-4 text-sm text-gray-600 dark:text-zinc-400">{client.company || '-'}</td>

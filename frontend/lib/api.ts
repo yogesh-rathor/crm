@@ -7,9 +7,12 @@ export interface LeadRecord {
   email: string
   phone?: string
   deal_value: number
+  currency?: string
   stage: string
   probability: number
   status: string
+  client_id?: string | null
+  client_code?: string | null
   notes?: string
   source?: string
   last_contact?: string
@@ -28,6 +31,10 @@ export interface FollowUpRecord {
   notes: string
   priority: string
   deal_value?: string
+  currency?: string
+  client_id?: string | null
+  project_id?: string | null
+  assigned_to?: string | null
   last_contact?: string
   created_at: string
   updated_at: string
@@ -41,7 +48,12 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   headers.set('Authorization', `Bearer ${token}`)
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
 
-  const response = await fetch(`${API_URL}${path}`, { ...init, headers })
+  let response: Response
+  try {
+    response = await fetch(`${API_URL}${path}`, { ...init, headers })
+  } catch {
+    throw new Error('Unable to reach the server. Please check your internet connection or try again.')
+  }
   const payload = await response.json().catch(() => null)
   if (!response.ok) {
     const detail = payload && typeof payload.detail === 'string' ? payload.detail : `Request failed (${response.status})`
@@ -60,6 +72,7 @@ export const api = {
   getLeads: () => apiFetch<LeadRecord[]>('/leads'),
   createLead: (data: unknown) => apiFetch<Record<string, unknown>>('/leads', { method: 'POST', body: JSON.stringify(data) }),
   updateLead: (id: string, data: unknown) => apiFetch<Record<string, unknown>>(`/leads/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  convertLead: (id: string) => apiFetch<{ lead: LeadRecord; client: Record<string, unknown> }>(`/leads/${id}/convert`, { method: 'POST' }),
   deleteLead: (id: string) => apiFetch<{ message: string }>(`/leads/${id}`, { method: 'DELETE' }),
   getClients: () => apiFetch<Record<string, unknown>[]>('/clients'),
   getProjects: () => apiFetch<Record<string, unknown>[]>('/projects'),

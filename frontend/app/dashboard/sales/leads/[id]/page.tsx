@@ -5,7 +5,9 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { api } from '@/lib/api'
 
-type Lead = { id: string; company: string; contact?: string; email?: string; phone?: string; deal_value?: number; stage?: string; status?: string; probability?: number; notes?: string; source?: string; created_at?: string }
+import { formatMoney } from '@/lib/money'
+
+type Lead = { id: string; company: string; contact?: string; email?: string; phone?: string; deal_value?: number; currency?: string; stage?: string; status?: string; probability?: number; notes?: string; source?: string; created_at?: string }
 
 export default function LeadDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -27,7 +29,7 @@ export default function LeadDetailPage() {
       <section className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {[
           ['Email', lead.email || '—'], ['Phone', lead.phone || '—'], ['Stage', (lead.stage || '—').split('_').join(' ')],
-          ['Deal value', lead.deal_value == null ? '—' : new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(lead.deal_value)],
+          ['Deal value', lead.deal_value == null ? '—' : formatMoney(lead.deal_value, lead.currency)],
           ['Status', lead.status || '—'], ['Source', lead.source || '—'],
         ].map(([label, value]) => <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p><p className="mt-2 font-semibold capitalize text-slate-900">{value}</p></div>)}
       </section>

@@ -1,9 +1,10 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { api } from '@/lib/api'
+import { CURRENCY_OPTIONS, type CurrencyCode, getWorkspaceCurrency } from '@/lib/money'
 
 export default function NewLeadPage() {
   const router = useRouter()
@@ -15,12 +16,17 @@ export default function NewLeadPage() {
     email: '',
     phone: '',
     deal_value: '',
+    currency: 'INR' as CurrencyCode,
     stage: 'Qualification',
     probability: '50',
     status: 'active',
     notes: '',
     source: '',
   })
+
+  useEffect(() => {
+    setFormData((current) => ({ ...current, currency: getWorkspaceCurrency() }))
+  }, [])
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target
@@ -50,6 +56,7 @@ export default function NewLeadPage() {
         email: formData.email,
         phone: formData.phone || null,
         deal_value: formData.deal_value ? parseFloat(formData.deal_value) : 0,
+        currency: formData.currency,
         stage: formData.stage,
         probability: parseInt(formData.probability) || 50,
         status: formData.status,
@@ -165,7 +172,7 @@ export default function NewLeadPage() {
             {/* Deal Value */}
             <div>
               <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-zinc-300">
-                Deal Value ($)
+                Deal Value
               </label>
               <input
                 type="number"
@@ -177,6 +184,15 @@ export default function NewLeadPage() {
                 step="1000"
                 className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               />
+              <select
+                name="currency"
+                value={formData.currency}
+                onChange={handleChange}
+                className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-2 text-slate-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-100"
+                aria-label="Deal value currency"
+              >
+                {CURRENCY_OPTIONS.map((currency) => <option key={currency.code} value={currency.code}>{currency.label}</option>)}
+              </select>
             </div>
 
             {/* Stage */}

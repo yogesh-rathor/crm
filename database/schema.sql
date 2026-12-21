@@ -1,8 +1,14 @@
 -- Create tables for CRM application
 
+CREATE SEQUENCE IF NOT EXISTS public.users_user_code_seq;
+CREATE SEQUENCE IF NOT EXISTS public.clients_client_code_seq;
+CREATE SEQUENCE IF NOT EXISTS public.projects_project_code_seq;
+CREATE SEQUENCE IF NOT EXISTS public.developers_dev_code_seq;
+
 -- Users table (extends Supabase auth.users)
 CREATE TABLE IF NOT EXISTS public.users (
   id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  user_code TEXT UNIQUE NOT NULL DEFAULT ('SLS-' || TO_CHAR(NEXTVAL('public.users_user_code_seq'), 'FM0000')),
   email TEXT UNIQUE NOT NULL,
   full_name TEXT,
   avatar_url TEXT,
@@ -76,6 +82,7 @@ ON CONFLICT (id) DO NOTHING;
 -- Clients table
 CREATE TABLE IF NOT EXISTS public.clients (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_code TEXT UNIQUE NOT NULL DEFAULT ('CLT-' || TO_CHAR(NEXTVAL('public.clients_client_code_seq'), 'FM0000')),
   user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   email TEXT NOT NULL,
@@ -95,7 +102,9 @@ CREATE TABLE IF NOT EXISTS public.leads (
   contact TEXT NOT NULL,
   email TEXT NOT NULL,
   phone TEXT,
+  client_id UUID REFERENCES public.clients(id) ON DELETE SET NULL,
   deal_value DECIMAL(15, 2) NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'INR' CHECK (currency IN ('INR', 'USD', 'EUR', 'GBP', 'AED')),
   stage TEXT NOT NULL DEFAULT 'Qualification' CHECK (stage IN ('Qualification', 'Discovery', 'Proposal', 'Negotiation', 'Closed')),
   probability INTEGER DEFAULT 0 CHECK (probability >= 0 AND probability <= 100),
   status TEXT DEFAULT 'active' CHECK (status IN ('active', 'warm', 'cold', 'closed_won', 'closed_lost')),
@@ -116,6 +125,10 @@ CREATE TABLE IF NOT EXISTS public.followups (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   lead_id UUID REFERENCES public.leads(id) ON DELETE SET NULL,
+  client_id UUID REFERENCES public.clients(id) ON DELETE SET NULL,
+  project_id UUID,
+  assigned_to UUID REFERENCES public.users(id) ON DELETE SET NULL,
+  assigned_role TEXT CHECK (assigned_role IN ('owner', 'sales', 'developer')),
   company TEXT NOT NULL,
   contact TEXT NOT NULL,
   due_date DATE NOT NULL,
@@ -124,6 +137,7 @@ CREATE TABLE IF NOT EXISTS public.followups (
   notes TEXT NOT NULL,
   priority TEXT DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high')),
   deal_value TEXT,
+  currency TEXT NOT NULL DEFAULT 'INR' CHECK (currency IN ('INR', 'USD', 'EUR', 'GBP', 'AED')),
   last_contact DATE,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW())
@@ -148,12 +162,14 @@ CREATE TABLE IF NOT EXISTS public.conversations (
 -- Projects table
 CREATE TABLE IF NOT EXISTS public.projects (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_code TEXT UNIQUE NOT NULL DEFAULT ('PRJ-' || TO_CHAR(NEXTVAL('public.projects_project_code_seq'), 'FM0000')),
   user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   client_id UUID NOT NULL REFERENCES public.clients(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
-  status TEXT DEFAULT 'planning' CHECK (status IN ('planning', 'in_progress', 'on_hold', 'completed', 'cancelled')),
+  status TEXT DEFAULT 'planning' CHECK (status IN ('planning', 'in_progress', 'delayed', 'on_hold', 'completed', 'cancelled')),
   description TEXT,
   budget DECIMAL(15, 2),
+  currency TEXT NOT NULL DEFAULT 'INR' CHECK (currency IN ('INR', 'USD', 'EUR', 'GBP', 'AED')),
   start_date DATE,
   end_date DATE,
   progress INTEGER DEFAULT 0 CHECK (progress >= 0 AND progress <= 100),
@@ -161,9 +177,24 @@ CREATE TABLE IF NOT EXISTS public.projects (
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW())
 );
 
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'followups_project_id_fkey'
+      AND conrelid = 'public.followups'::regclass
+  ) THEN
+    ALTER TABLE public.followups
+      ADD CONSTRAINT followups_project_id_fkey
+      FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE SET NULL;
+  END IF;
+END;
+$$;
+
 -- Developers table
 CREATE TABLE IF NOT EXISTS public.developers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  dev_code TEXT UNIQUE NOT NULL DEFAULT ('DEV-' || TO_CHAR(NEXTVAL('public.developers_dev_code_seq'), 'FM0000')),
   user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   email TEXT NOT NULL,
@@ -197,6 +228,7 @@ CREATE TABLE IF NOT EXISTS public.expenses (
   description TEXT,
   date DATE NOT NULL,
   status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  currency TEXT NOT NULL DEFAULT 'INR' CHECK (currency IN ('INR', 'USD', 'EUR', 'GBP', 'AED')),
   created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW())
 );
@@ -207,7 +239,11 @@ CREATE TABLE IF NOT EXISTS public.payments (
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   type TEXT NOT NULL,
   amount DECIMAL(15, 2) NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'INR' CHECK (currency IN ('INR', 'USD', 'EUR', 'GBP', 'AED')),
+  client_id UUID REFERENCES public.clients(id) ON DELETE SET NULL,
+  project_id UUID REFERENCES public.projects(id) ON DELETE SET NULL,
   date DATE NOT NULL DEFAULT CURRENT_DATE,
+  due_date DATE,
   status TEXT NOT NULL DEFAULT 'pending',
   description TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()),
@@ -221,6 +257,11 @@ CREATE TABLE IF NOT EXISTS public.tasks (
   title TEXT NOT NULL,
   description TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed')),
+  client_id UUID REFERENCES public.clients(id) ON DELETE SET NULL,
+  project_id UUID REFERENCES public.projects(id) ON DELETE SET NULL,
+  lead_id UUID REFERENCES public.leads(id) ON DELETE SET NULL,
+  assigned_to UUID REFERENCES public.users(id) ON DELETE SET NULL,
+  assigned_role TEXT CHECK (assigned_role IN ('owner', 'sales', 'developer')),
   due_date DATE,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW())

@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "../../../lib/api";
+import { CURRENCY_OPTIONS, type CurrencyCode, formatMoney, getWorkspaceCurrency } from "../../../lib/money";
 
 type SavedRecord = { id: string; name: string; details: string; createdAt: string };
 
@@ -17,18 +18,20 @@ function toRecord(root: string, value: Record<string, unknown>): SavedRecord {
   if (value.project_id) {
     return {
       id: String(value.id),
-      name: String(value.project_id),
-      details: `${value.hours_logged ?? 0} / ${value.hours_allocated ?? 0} hours · ${value.status ?? "assigned"}`,
+      name: `${value.project_code ?? 'PRJ'} — ${value.project_name ?? 'Project'}`,
+      details: `${value.dev_code ?? 'DEV'} — ${value.developer_name ?? 'Developer'} · ${value.hours_logged ?? 0} / ${value.hours_allocated ?? 0} hours · ${value.status ?? "assigned"}`,
       createdAt: String(value.created_at ?? ""),
     };
   }
   const name = value.name ?? value.title ?? value.description ?? value.category ?? "Record";
+  const amount = typeof value.amount === "number" || typeof value.amount === "string" ? value.amount : 0;
+  const currency = typeof value.currency === "string" ? value.currency : getWorkspaceCurrency();
   const details = root === "developers"
     ? value.email ?? (Array.isArray(value.skills) ? value.skills.join(", ") : "")
     : root === "expenses"
-      ? `${value.amount ?? ""} ${value.category ?? ""}`.trim()
+      ? `${formatMoney(amount, currency)} ${value.category ?? ""}`.trim()
       : root === "payments"
-        ? `${value.amount ?? ""} ${value.type ?? ""}`.trim()
+        ? `${formatMoney(amount, currency)} ${value.type ?? ""}`.trim()
       : value.description ?? "";
   return {
     id: String(value.id),
@@ -42,6 +45,7 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
   const [records, setRecords] = useState<SavedRecord[]>([]);
   const [recordName, setRecordName] = useState("");
   const [recordDetails, setRecordDetails] = useState("");
+  const [currency, setCurrency] = useState<CurrencyCode>('INR');
   const [error, setError] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
   const [loading, setLoading] = useState(true);
@@ -59,6 +63,10 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
     .map(titleCase)
     .join(" ");
   const entityLabel = isAssignmentPage ? "assignment" : root === "expenses" ? "expense" : root === "developers" ? "developer" : root === "payments" ? "payment" : "task";
+
+  useEffect(() => {
+    setCurrency(getWorkspaceCurrency());
+  }, []);
 
   useEffect(() => {
     if (!supportsRecords || isNewRecord) {
@@ -92,7 +100,9 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
       const body = root === "tasks"
         ? { title: name, description: recordDetails.trim() }
         : root === "payments"
-          ? { description: name, type: "Other", amount: Number(recordDetails) || 0 }
+          ? { description: name, type: "Other", amount: Number(recordDetails) || 0, currency }
+          : root === "expenses"
+            ? { category: name, description: name, amount: Number(recordDetails) || 0, currency }
           : { name, details: recordDetails.trim() };
       await api.post(`/${root}`, body);
       setRecordName("");
@@ -127,9 +137,12 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
               <input id="record-name" className="input mt-1" value={recordName} onChange={(event) => setRecordName(event.target.value)} required />
             </label>
             <label className="block text-sm font-medium" htmlFor="record-details">
-              {root === "expenses" ? "Amount or category" : root === "developers" ? "Email" : root === "payments" ? "Amount" : "Details"}
-              <input id="record-details" className="input mt-1" value={recordDetails} onChange={(event) => setRecordDetails(event.target.value)} placeholder="Optional" />
+              {root === "expenses" || root === "payments" ? "Amount" : root === "developers" ? "Email" : "Details"}
+              <input id="record-details" className="input mt-1" type={root === "expenses" || root === "payments" ? "number" : "text"} min={root === "expenses" || root === "payments" ? 0 : undefined} step={root === "expenses" || root === "payments" ? "0.01" : undefined} value={recordDetails} onChange={(event) => setRecordDetails(event.target.value)} placeholder="Optional" />
             </label>
+            {(root === "expenses" || root === "payments") && <label className="block text-sm font-medium" htmlFor="record-currency">Currency
+              <select id="record-currency" className="input mt-1" value={currency} onChange={(event) => setCurrency(event.target.value as CurrencyCode)}>{CURRENCY_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.label}</option>)}</select>
+            </label>}
             <button type="submit" className="btn-primary">Save {titleCase(entityLabel)}</button>
             {savedMessage && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">{savedMessage}</p>}
             {error && <p role="alert" className="text-sm text-red-600">{error}</p>}

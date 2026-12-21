@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
+import Link from 'next/link'
+import { formatMoney } from '@/lib/money'
 
 interface FollowUp {
   id: string
@@ -13,6 +15,9 @@ interface FollowUp {
   notes: string
   priority: string
   deal_value?: string
+  currency?: string
+  client_code?: string
+  project_code?: string
   last_contact?: string
   created_at: string
   updated_at: string
@@ -80,7 +85,7 @@ export default function FollowUpsPage() {
 
   return (
     <div className="p-4 md:p-8 pb-20 md:pb-8">
-      <h1 className="text-2xl md:text-4xl font-bold text-slate-800 mb-8">⏰ Follow-up Tracker</h1>
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-4"><h1 className="text-2xl font-bold text-slate-800 md:text-4xl">⏰ Follow-up Tracker</h1><Link href="/dashboard/sales/follow-ups/new" className="btn-primary">Schedule Follow-up</Link></div>
       {loadError && <p role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{loadError}</p>}
 
       {/* Summary Cards - Mobile Optimized */}
@@ -181,8 +186,9 @@ export default function FollowUpsPage() {
                 </div>
                 <div>
                   <p className="text-xs md:text-sm text-slate-600 font-semibold">Deal Value</p>
-                  <p className="text-sm md:text-base text-emerald-600 font-bold mt-1">{followUp.deal_value || 'N/A'}</p>
+                  <p className="text-sm md:text-base text-emerald-600 font-bold mt-1">{followUp.deal_value ? formatMoney(followUp.deal_value, followUp.currency) : 'N/A'}</p>
                 </div>
+                {(followUp.client_code || followUp.project_code) && <div className="mb-4 flex gap-2">{followUp.client_code && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold dark:bg-zinc-800">{followUp.client_code}</span>}{followUp.project_code && <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300">{followUp.project_code}</span>}</div>}
               </div>
 
               {/* Notes */}

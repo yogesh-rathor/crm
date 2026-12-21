@@ -6,10 +6,11 @@ import { Moon, Sun } from "lucide-react";
 import { clearAuthSession, isUserRole, type UserRole } from "../../../lib/demoAuth";
 import { api } from "../../../lib/api";
 import { useTheme } from "../../components/ThemeToggle";
+import { CURRENCY_OPTIONS, type CurrencyCode, setWorkspaceCurrency } from "../../../lib/money";
 
 type SettingsData = {
   workspaceName: string;
-  currency: "INR" | "USD";
+  currency: CurrencyCode;
   dateFormat: string;
   timezone: string;
   notifications: {
@@ -20,7 +21,7 @@ type SettingsData = {
   };
 };
 type ProfileData = { name: string; email: string };
-type WorkspaceUser = { id: string; email: string; full_name: string | null; role: UserRole; created_at: string };
+type WorkspaceUser = { id: string; user_code?: string | null; dev_code?: string | null; email: string; full_name: string | null; role: UserRole; created_at: string };
 
 const ROLE_OPTIONS: UserRole[] = ["owner", "sales", "developer", "pending"];
 
@@ -34,6 +35,13 @@ const DEFAULT_SETTINGS: SettingsData = {
 
 const inputClass =
   "mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none transition-colors focus:border-blue-600 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-100";
+
+const roleBadgeClass: Record<UserRole, string> = {
+  owner: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300",
+  sales: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300",
+  developer: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+  pending: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+};
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -65,6 +73,7 @@ export default function SettingsPage() {
           ...preferences,
           notifications: { ...DEFAULT_SETTINGS.notifications, ...preferences.notifications },
         });
+        setWorkspaceCurrency(preferences.currency || DEFAULT_SETTINGS.currency);
         setName(profile.name);
         setEmail(profile.email);
       })
@@ -82,6 +91,7 @@ export default function SettingsPage() {
     setError("");
     try {
       await api.put("/settings", { preferences: next });
+      setWorkspaceCurrency(next.currency);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Unable to save workspace preferences.");
     }
@@ -178,8 +188,9 @@ export default function SettingsPage() {
                 <thead className="border-b border-zinc-200 text-xs uppercase text-zinc-500 dark:border-[#27272A] dark:text-zinc-400">
                   <tr>
                     <th className="px-3 py-3 font-semibold">User</th>
+                    <th className="px-3 py-3 font-semibold">Readable ID</th>
                     <th className="px-3 py-3 font-semibold">Joined</th>
-                    <th className="px-3 py-3 font-semibold">Role</th>
+                    <th className="px-3 py-3 font-semibold">Workspace Role</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 dark:divide-[#27272A]">
@@ -189,19 +200,23 @@ export default function SettingsPage() {
                         <span className="block font-medium">{user.full_name || "New user"}</span>
                         <span className="text-xs text-zinc-500 dark:text-zinc-400">{user.email}</span>
                       </td>
+                      <td className="px-3 py-3"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 dark:bg-zinc-800 dark:text-zinc-300">{user.role === "developer" ? user.dev_code || user.user_code || "—" : user.user_code || "—"}</span></td>
                       <td className="px-3 py-3 text-zinc-500 dark:text-zinc-400">
                         {user.created_at ? new Date(user.created_at).toLocaleDateString() : "—"}
                       </td>
                       <td className="px-3 py-3">
-                        <select
-                          aria-label={`Role for ${user.email}`}
-                          className={inputClass}
-                          value={user.role}
-                          disabled={savingRoleId === user.id}
-                          onChange={(event) => void changeUserRole(user.id, event.target.value)}
-                        >
-                          {ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role[0].toUpperCase() + role.slice(1)}</option>)}
-                        </select>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${roleBadgeClass[user.role]}`}>{user.role}</span>
+                          <select
+                            aria-label={`Assign role for ${user.email}`}
+                            className={`${inputClass} mt-0 w-36`}
+                            value={user.role}
+                            disabled={savingRoleId === user.id}
+                            onChange={(event) => void changeUserRole(user.id, event.target.value)}
+                          >
+                            {ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role[0].toUpperCase() + role.slice(1)}</option>)}
+                          </select>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -245,8 +260,7 @@ export default function SettingsPage() {
             <label className="block text-sm font-medium" htmlFor="currency">
               Default Currency
               <select id="currency" className={inputClass} value={settings.currency} disabled={!ready} onChange={(event) => updateSetting("currency", event.target.value as SettingsData["currency"])}>
-                <option value="INR">INR - Indian Rupee</option>
-                <option value="USD">USD - US Dollar</option>
+                {CURRENCY_OPTIONS.map((currency) => <option key={currency.code} value={currency.code}>{currency.label}</option>)}
               </select>
             </label>
             <label className="block text-sm font-medium" htmlFor="date-format">

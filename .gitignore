@@ -67,3 +67,6 @@ backend/*
 backend/migrations/*
 !backend/migrations/002_workspace_records.sql
 !backend/migrations/003_user_roles.sql
+!backend/migrations/004_linked_records_and_currency.sql
+!backend/migrations/005_user_code.sql
+!backend/migrations/006_agency_workflow.sql

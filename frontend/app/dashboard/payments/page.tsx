@@ -3,8 +3,9 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { api } from '../../../lib/api'
+import { formatMoney, getWorkspaceCurrency, parseMoneyAmount } from '../../../lib/money'
 
-type Payment = { id: string; type: string; amount: number; date: string; status: string; description?: string }
+type Payment = { id: string; type: string; amount: number; currency?: string; client_code?: string; client_name?: string; project_code?: string; project_name?: string; date: string; due_date?: string | null; status: string; description?: string }
 
 const paymentTypes = [
   { icon: '👥', label: 'Developer Payments', type: 'developer', link: '/dashboard/payments/developer' },
@@ -17,6 +18,7 @@ export default function PaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const paymentStatus = (payment: Payment) => payment.status === 'pending' && payment.due_date && payment.due_date < new Date().toISOString().slice(0, 10) ? 'overdue' : payment.status
 
   useEffect(() => {
     api.get<Payment[]>('/payments')
@@ -35,15 +37,19 @@ export default function PaymentsPage() {
 
       <div className="mb-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
         {paymentTypes.map((card) => {
-          const total = payments
+          const totals = payments
             .filter((payment) => payment.type.toLowerCase() === card.type)
-            .reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
+            .reduce<Record<string, number>>((sum, payment) => {
+              const currency = payment.currency || getWorkspaceCurrency()
+              sum[currency] = (sum[currency] || 0) + parseMoneyAmount(payment.amount)
+              return sum
+            }, {})
           return (
             <Link key={card.type} href={card.link}>
               <div className="cursor-pointer rounded-xl border border-slate-200 bg-white p-6 shadow-md transition hover:shadow-lg dark:border-[#27272A] dark:bg-[#111114]">
                 <div className="mb-3 text-4xl">{card.icon}</div>
                 <p className="text-sm font-medium text-slate-600 dark:text-zinc-400">{card.label}</p>
-                <p className="mt-2 text-3xl font-bold text-slate-800 dark:text-zinc-100">{loading ? '—' : `$${total.toLocaleString()}`}</p>
+                <p className="mt-2 text-2xl font-bold text-slate-800 dark:text-zinc-100">{loading ? '—' : Object.entries(totals).map(([currency, total]) => formatMoney(total, currency)).join(' · ') || formatMoney(0, getWorkspaceCurrency())}</p>
               </div>
             </Link>
           )
@@ -60,24 +66,28 @@ export default function PaymentsPage() {
               <thead className="bg-slate-50 dark:bg-[#09090B]">
                 <tr>
                   <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-zinc-300">Type</th>
+                  <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-zinc-300">Client / Project</th>
                   <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-zinc-300">Amount</th>
-                  <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-zinc-300">Date</th>
+                  <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-zinc-300">Payment / Due Date</th>
                   <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-zinc-300">Status</th>
+                  <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-zinc-300">Invoice / Notes</th>
                 </tr>
               </thead>
               <tbody>
                 {payments.map((payment) => (
                   <tr key={payment.id} className="border-b border-slate-200 hover:bg-slate-50 dark:border-[#27272A] dark:hover:bg-[#1A1A1E]">
-                    <td className="px-4 py-3 font-medium text-slate-800 dark:text-zinc-100">{payment.description || payment.type}</td>
-                    <td className="px-4 py-3 font-bold text-green-600 dark:text-green-400">${Number(payment.amount).toLocaleString()}</td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-zinc-400">{payment.date}</td>
+                    <td className="px-4 py-3 font-medium text-slate-800 dark:text-zinc-100"><Link href={`/dashboard/payments/${payment.id}`} className="hover:text-blue-600">{payment.type}</Link></td>
+                    <td className="px-4 py-3 text-sm text-slate-600 dark:text-zinc-400"><div className="flex flex-col gap-1">{payment.client_code && <span><span className="mr-1 rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold dark:bg-zinc-800">{payment.client_code}</span>{payment.client_name}</span>}{payment.project_code && <span><span className="mr-1 rounded-full bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300">{payment.project_code}</span>{payment.project_name}</span>}{!payment.client_code && !payment.project_code && '—'}</div></td>
+                    <td className="px-4 py-3 font-bold text-green-600 dark:text-green-400">{formatMoney(payment.amount, payment.currency)}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-zinc-400"><span className="block">{payment.date ? new Date(`${payment.date}T00:00:00`).toLocaleDateString() : '—'}</span>{payment.due_date && <span className="mt-1 block text-xs text-slate-500 dark:text-zinc-400">Due {new Date(`${payment.due_date}T00:00:00`).toLocaleDateString()}</span>}</td>
                     <td className="px-4 py-3">
                       <span className={`rounded-full px-3 py-1 text-sm font-semibold ${
-                        payment.status === 'paid' ? 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300' : 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-300'
+                        paymentStatus(payment) === 'paid' ? 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300' : paymentStatus(payment) === 'overdue' ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300' : 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-300'
                       }`}>
-                        {payment.status}
+                        {paymentStatus(payment).charAt(0).toUpperCase() + paymentStatus(payment).slice(1)}
                       </span>
                     </td>
+                    <td className="max-w-56 px-4 py-3 text-sm text-slate-600 dark:text-zinc-400">{payment.description || '—'}</td>
                   </tr>
                 ))}
               </tbody>

@@ -8,7 +8,7 @@ load_dotenv(dotenv_path=env_path, override=True)
 from fastapi import FastAPI, Depends, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from datetime import datetime
 from typing import Optional, List, Dict, Any, Literal
 import os
@@ -23,6 +23,7 @@ load_dotenv()
 
 security = HTTPBearer()
 USER_ROLES = {"owner", "sales", "developer", "pending"}
+CURRENCY_CODES = {"INR", "USD", "EUR", "GBP", "AED"}
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -34,7 +35,44 @@ app = FastAPI(
 async def unhandled_exception_handler(request: Request, exc: Exception):
     print("Unhandled application error:", repr(exc), file=sys.stdout)
     traceback.print_exception(type(exc), exc, exc.__traceback__, file=sys.stdout)
-    return JSONResponse(status_code=500, content={"detail": str(exc)})
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An unexpected error occurred. Please try again or contact the workspace owner."},
+    )
+
+
+def _safe_error_detail(detail: Any) -> Any:
+    if isinstance(detail, dict):
+        return "The request could not be completed. Please try again or contact the workspace owner."
+    if isinstance(detail, str):
+        normalized = detail.lower()
+        database_markers = (
+            "'code':",
+            '"code":',
+            "'details':",
+            '"details":',
+            "'hint':",
+            '"hint":',
+            "42501",
+            "23505",
+            "42p01",
+            "pgrst",
+            "sqlstate",
+            "postgrest",
+            "postgres",
+        )
+        if any(marker in normalized for marker in database_markers):
+            return "The request could not be completed. Please try again or contact the workspace owner."
+    return detail
+
+
+@app.exception_handler(HTTPException)
+async def safe_http_exception_handler(request: Request, exc: HTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": _safe_error_detail(exc.detail)},
+        headers=exc.headers,
+    )
 
 frontend_origin = os.getenv("FRONTEND_URL")
 allowed_origins = ["http://localhost:3000", "http://localhost:8000"]
@@ -69,10 +107,12 @@ class ClientCreate(ClientBase):
 
 class Client(ClientBase):
     id: str
+    client_code: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
     class Config:
+        extra = "allow"
         from_attributes = True
 
 class ProjectBase(BaseModel):
@@ -81,18 +121,23 @@ class ProjectBase(BaseModel):
     status: str = "planning"  # planning, in_progress, completed, on_hold
     description: Optional[str] = None
     budget: Optional[float] = None
+    currency: Literal["INR", "USD", "EUR", "GBP", "AED"] = "INR"
+    progress: int = Field(default=0, ge=0, le=100)
     start_date: Optional[datetime] = None
     end_date: Optional[datetime] = None
 
 class ProjectCreate(ProjectBase):
-    pass
+    developer_ids: List[str] = Field(default_factory=list)
 
 class Project(ProjectBase):
     id: str
+    project_code: Optional[str] = None
+    assigned_developer_ids: List[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
     class Config:
+        extra = "allow"
         from_attributes = True
 
 class UserBase(BaseModel):
@@ -105,11 +150,27 @@ class UserCreate(UserBase):
 class UserRoleUpdate(BaseModel):
     role: Literal["owner", "sales", "developer", "pending"]
 
-class User(UserBase):
+class User(BaseModel):
     id: str
+    user_code: Optional[str] = None
+    dev_code: Optional[str] = None
+    email: EmailStr
+    full_name: Optional[str] = None
+    role: str = "pending"
     created_at: datetime
 
     class Config:
+        extra = "allow"
+        from_attributes = True
+
+class Developer(BaseModel):
+    id: str
+    dev_code: Optional[str] = None
+    name: str
+    email: EmailStr
+
+    class Config:
+        extra = "allow"
         from_attributes = True
 
 
@@ -117,6 +178,12 @@ def _get_value(value: Any, key: str, default: Any = None) -> Any:
     if isinstance(value, dict):
         return value.get(key, default)
     return getattr(value, key, default)
+
+def _response_data(response: Any, default: Any = None) -> Any:
+    if response is None:
+        return default
+    data = _get_value(response, "data", default)
+    return default if data is None else data
 
 
 # Resolve the Supabase identity and its database-backed workspace role.
@@ -143,7 +210,7 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
     try:
         profile_result = (
             supabase.table("users")
-            .select("id, email, full_name, role")
+            .select("id, user_code, email, full_name, role")
             .eq("id", user_id)
             .maybe_single()
             .execute()
@@ -167,6 +234,7 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
         "sub": user_id,
         "email": _get_value(user, "email") or _get_value(profile, "email"),
         "name": _get_value(profile, "full_name") or user_metadata.get("full_name") or user_metadata.get("name") or "",
+        "user_code": _get_value(profile, "user_code"),
         "role": role,
         "user_metadata": user_metadata if isinstance(user_metadata, dict) else {},
     }
@@ -184,6 +252,40 @@ def get_user_id(user_data: dict) -> str:
     if not user_id:
         raise HTTPException(status_code=401, detail="Invalid authentication credentials")
     return user_id
+
+def validate_currency(currency: Any) -> str:
+    if currency not in CURRENCY_CODES:
+        raise HTTPException(status_code=422, detail="Unsupported currency")
+    return currency
+
+def enrich_record_links(rows: List[dict]) -> List[dict]:
+    client_ids = list({row.get("client_id") for row in rows if row.get("client_id")})
+    project_ids = list({row.get("project_id") for row in rows if row.get("project_id")})
+    lead_ids = list({row.get("lead_id") for row in rows if row.get("lead_id")})
+    member_ids = list({row.get("assigned_to") for row in rows if row.get("assigned_to")})
+    clients = supabase.table("clients").select("id, client_code, name").in_("id", client_ids).execute().data or [] if client_ids else []
+    projects = supabase.table("projects").select("id, project_code, name").in_("id", project_ids).execute().data or [] if project_ids else []
+    leads = supabase.table("leads").select("id, company").in_("id", lead_ids).execute().data or [] if lead_ids else []
+    members = supabase.table("users").select("id, user_code, full_name, email, role").in_("id", member_ids).execute().data or [] if member_ids else []
+    developer_emails = [member.get("email") for member in members if member.get("role") == "developer" and member.get("email")]
+    developer_code_rows = supabase.table("developers").select("email, dev_code").in_("email", developer_emails).execute().data or [] if developer_emails else []
+    developer_codes = {developer.get("email", "").lower(): developer.get("dev_code") for developer in developer_code_rows}
+    lookup = lambda collection: {item["id"]: item for item in collection}
+    client_map, project_map, lead_map, member_map = map(lookup, (clients, projects, leads, members))
+    for row in rows:
+        client = client_map.get(row.get("client_id"), {})
+        project = project_map.get(row.get("project_id"), {})
+        lead = lead_map.get(row.get("lead_id"), {})
+        member = member_map.get(row.get("assigned_to"), {})
+        row["client_code"] = client.get("client_code")
+        row["client_name"] = client.get("name")
+        row["project_code"] = project.get("project_code")
+        row["project_name"] = project.get("name")
+        row["lead_company"] = lead.get("company")
+        row["assignee_code"] = developer_codes.get((member.get("email") or "").lower()) if member.get("role") == "developer" else member.get("user_code")
+        row["assignee_code"] = row["assignee_code"] or member.get("user_code")
+        row["assignee_name"] = member.get("full_name") or member.get("email")
+    return rows
 
 def owned_records(table: str, user_data: dict) -> List[dict]:
     query = supabase.table(table).select("*")
@@ -207,6 +309,45 @@ def assigned_project_ids(user_data: dict) -> List[str]:
     assignments = supabase.table("assignments").select("project_id").in_("developer_id", developer_ids).execute().data or []
     return list({assignment["project_id"] for assignment in assignments if assignment.get("project_id")})
 
+def _sync_project_assignments(project_id: str, developer_ids: List[str], user_data: dict) -> None:
+    selected_ids = list(dict.fromkeys(developer_ids))
+    if selected_ids:
+        valid_developers = (
+            supabase.table("developers")
+            .select("id")
+            .in_("id", selected_ids)
+            .execute()
+            .data or []
+        )
+        valid_ids = {developer["id"] for developer in valid_developers}
+        if valid_ids != set(selected_ids):
+            raise HTTPException(status_code=422, detail="One or more selected developers do not exist")
+
+    existing = (
+        supabase.table("assignments")
+        .select("id, developer_id")
+        .eq("project_id", project_id)
+        .execute()
+        .data or []
+    )
+    existing_by_developer = {assignment["developer_id"]: assignment["id"] for assignment in existing}
+    new_ids = [developer_id for developer_id in selected_ids if developer_id not in existing_by_developer]
+    removed_ids = [developer_id for developer_id in existing_by_developer if developer_id not in selected_ids]
+
+    if new_ids:
+        supabase.table("assignments").insert([
+            {
+                "user_id": get_user_id(user_data),
+                "project_id": project_id,
+                "developer_id": developer_id,
+                "status": "assigned",
+            }
+            for developer_id in new_ids
+        ]).execute()
+
+    if removed_ids:
+        supabase.table("assignments").delete().eq("project_id", project_id).in_("developer_id", removed_ids).execute()
+
 
 
 # Health check
@@ -227,7 +368,26 @@ async def signup(user: UserCreate):
                 }
             }
         })
-        return {"message": "Signup successful", "user": response}
+        auth_user = _get_value(response, "user")
+        auth_user_id = _get_value(auth_user, "id")
+        profile = {}
+        if auth_user_id:
+            profile_result = (
+                supabase.table("users")
+                .select("id, user_code")
+                .eq("id", str(auth_user_id))
+                .maybe_single()
+                .execute()
+            )
+            profile = _get_value(profile_result, "data") or {}
+        return {
+            "message": "Signup successful",
+            "user": {
+                "id": str(auth_user_id) if auth_user_id else None,
+                "email": str(_get_value(auth_user, "email") or user.email),
+                "user_code": _get_value(profile, "user_code"),
+            } if auth_user_id else None,
+        }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -253,7 +413,7 @@ async def login(email: str, password: str):
 
         profile_result = (
             supabase.table("users")
-            .select("id, email, full_name, role")
+            .select("id, user_code, email, full_name, role")
             .eq("id", user_id)
             .maybe_single()
             .execute()
@@ -277,6 +437,7 @@ async def login(email: str, password: str):
             "token_type": "bearer",
             "user": {
                 "id": user_id,
+                "user_code": _get_value(profile, "user_code"),
                 "email": str(email),
                 "name": str(name),
                 "role": role,
@@ -302,23 +463,37 @@ async def current_user(user_data: dict = Depends(get_current_user)):
         "id": get_user_id(user_data),
         "email": user_data.get("email") or "",
         "name": user_data.get("name") or "",
+        "user_code": user_data.get("user_code"),
         "role": user_data.get("role", "pending"),
     }
 
-@app.get("/users", response_model=List[dict])
+@app.get("/users", response_model=List[User])
 async def list_users(user_data: dict = Depends(require_roles("owner"))):
     try:
         result = (
             supabase.table("users")
-            .select("id, email, full_name, role, created_at")
+            .select("id, user_code, email, full_name, role, created_at")
             .order("created_at")
             .execute()
         )
-        return result.data or []
+        users = _response_data(result, [])
+        if not isinstance(users, list):
+            users = []
+        developer_users = [user for user in users if user.get("role") == "developer" and user.get("email")]
+        if developer_users:
+            emails = [user["email"] for user in developer_users]
+            developer_result = supabase.table("developers").select("email, dev_code").in_("email", emails).execute()
+            developers = _response_data(developer_result, [])
+            if not isinstance(developers, list):
+                developers = []
+            developer_codes = {developer.get("email", "").lower(): developer.get("dev_code") for developer in developers}
+            for user in developer_users:
+                user["dev_code"] = developer_codes.get(user["email"].lower())
+        return users
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.put("/users/{user_id}/role", response_model=dict)
+@app.put("/users/{user_id}/role", response_model=User)
 async def update_user_role(
     user_id: str,
     role_update: UserRoleUpdate,
@@ -331,18 +506,34 @@ async def update_user_role(
             supabase.table("users")
             .update({"role": role_update.role, "updated_at": datetime.utcnow().isoformat()})
             .eq("id", user_id)
+            .select("*")
             .execute()
         )
-        if not result.data:
+        rows = _response_data(result, [])
+        if not isinstance(rows, list) or not rows:
             raise HTTPException(status_code=404, detail="User not found")
-        return result.data[0]
+        return rows[0]
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+@app.get("/team-members", response_model=List[dict])
+async def list_team_members(user_data: dict = Depends(require_roles("owner", "sales", "developer"))):
+    try:
+        result = (
+            supabase.table("users")
+            .select("id, user_code, full_name, email, role")
+            .in_("role", ["owner", "sales", "developer"])
+            .order("full_name")
+            .execute()
+        )
+        return _response_data(result, [])
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
 # Client endpoints
-@app.get("/clients", response_model=List[dict])
+@app.get("/clients", response_model=List[Client])
 async def get_clients(user_data: dict = Depends(require_roles("owner", "sales"))):
     try:
         response = scope_to_user(supabase.table("clients").select("*"), user_data).execute()
@@ -350,7 +541,7 @@ async def get_clients(user_data: dict = Depends(require_roles("owner", "sales"))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.get("/clients/{client_id}", response_model=dict)
+@app.get("/clients/{client_id}", response_model=Client)
 async def get_client(client_id: str, user_data: dict = Depends(require_roles("owner", "sales"))):
     try:
         response = scope_to_user(
@@ -361,7 +552,7 @@ async def get_client(client_id: str, user_data: dict = Depends(require_roles("ow
     except Exception as e:
         raise HTTPException(status_code=404, detail="Client not found")
 
-@app.post("/clients", response_model=dict)
+@app.post("/clients", response_model=Client)
 async def create_client(client: ClientCreate, user_data: dict = Depends(require_roles("owner", "sales"))):
     try:
         response = supabase.table("clients").insert({
@@ -374,12 +565,12 @@ async def create_client(client: ClientCreate, user_data: dict = Depends(require_
             "notes": client.notes,
             "created_at": datetime.utcnow().isoformat(),
             "updated_at": datetime.utcnow().isoformat(),
-        }).execute()
+        }).select("*").execute()
         return response.data[0]
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.put("/clients/{client_id}", response_model=dict)
+@app.put("/clients/{client_id}", response_model=Client)
 async def update_client(client_id: str, client: ClientCreate, user_data: dict = Depends(require_roles("owner", "sales"))):
     try:
         response = supabase.table("clients").update({
@@ -391,7 +582,7 @@ async def update_client(client_id: str, client: ClientCreate, user_data: dict = 
             "notes": client.notes,
             "updated_at": datetime.utcnow().isoformat(),
         })
-        response = scope_to_user(response.eq("id", client_id), user_data).execute()
+        response = scope_to_user(response.eq("id", client_id), user_data).select("*").execute()
         return response.data[0]
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -406,7 +597,7 @@ async def delete_client(client_id: str, user_data: dict = Depends(require_roles(
         raise HTTPException(status_code=400, detail=str(e))
 
 # Project endpoints
-@app.get("/projects", response_model=List[dict])
+@app.get("/projects", response_model=List[Project])
 async def get_projects(user_data: dict = Depends(require_roles("owner", "developer"))):
     try:
         query = supabase.table("projects").select("*")
@@ -417,11 +608,31 @@ async def get_projects(user_data: dict = Depends(require_roles("owner", "develop
             response = query.in_("id", project_ids).execute()
         else:
             response = query.execute()
-        return response.data
+        projects = response.data or []
+        client_ids = list({project.get("client_id") for project in projects if project.get("client_id")})
+        project_ids = [project["id"] for project in projects]
+        assignments = supabase.table("assignments").select("project_id, developer_id").in_("project_id", project_ids).execute().data or [] if project_ids else []
+        developer_ids = list({assignment.get("developer_id") for assignment in assignments if assignment.get("developer_id")})
+        developers = supabase.table("developers").select("id, dev_code, name").in_("id", developer_ids).execute().data or [] if developer_ids else []
+        developers_by_id = {developer["id"]: developer for developer in developers}
+        assigned_by_project: Dict[str, List[dict]] = {}
+        for assignment in assignments:
+            developer = developers_by_id.get(assignment.get("developer_id"))
+            if developer:
+                assigned_by_project.setdefault(assignment["project_id"], []).append(developer)
+        if client_ids:
+            clients = supabase.table("clients").select("id, client_code, name, company").in_("id", client_ids).execute().data or []
+            clients_by_id = {client["id"]: client for client in clients}
+            for project in projects:
+                project["client_code"] = clients_by_id.get(project.get("client_id"), {}).get("client_code")
+                project["client_name"] = clients_by_id.get(project.get("client_id"), {}).get("name")
+        for project in projects:
+            project["assigned_developers"] = assigned_by_project.get(project["id"], [])
+        return projects
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.get("/projects/{project_id}", response_model=dict)
+@app.get("/projects/{project_id}", response_model=Project)
 async def get_project(project_id: str, user_data: dict = Depends(require_roles("owner", "developer"))):
     try:
         query = supabase.table("projects").select("*").eq("id", project_id)
@@ -429,11 +640,23 @@ async def get_project(project_id: str, user_data: dict = Depends(require_roles("
             if project_id not in assigned_project_ids(user_data):
                 raise HTTPException(status_code=404, detail="Project not found")
         response = query.single().execute()
-        return response.data
+        project = response.data
+        assignment_rows = (
+            supabase.table("assignments")
+            .select("developer_id")
+            .eq("project_id", project_id)
+            .execute()
+            .data or []
+        )
+        project["assigned_developer_ids"] = [row["developer_id"] for row in assignment_rows]
+        client_result = supabase.table("clients").select("client_code, name, company").eq("id", project["client_id"]).maybe_single().execute()
+        project["client_code"] = (client_result.data or {}).get("client_code")
+        project["client_name"] = (client_result.data or {}).get("name")
+        return project
     except Exception as e:
         raise HTTPException(status_code=404, detail="Project not found")
 
-@app.post("/projects", response_model=dict)
+@app.post("/projects", response_model=Project)
 async def create_project(project: ProjectCreate, user_data: dict = Depends(require_roles("owner"))):
     try:
         response = supabase.table("projects").insert({
@@ -443,16 +666,21 @@ async def create_project(project: ProjectCreate, user_data: dict = Depends(requi
             "status": project.status,
             "description": project.description,
             "budget": project.budget,
+            "currency": project.currency,
+            "progress": project.progress,
             "start_date": project.start_date.date().isoformat() if project.start_date else None,
             "end_date": project.end_date.date().isoformat() if project.end_date else None,
             "created_at": datetime.utcnow().isoformat(),
             "updated_at": datetime.utcnow().isoformat(),
-        }).execute()
-        return response.data[0]
+        }).select("*").execute()
+        created_project = response.data[0]
+        _sync_project_assignments(created_project["id"], project.developer_ids, user_data)
+        created_project["assigned_developer_ids"] = project.developer_ids
+        return created_project
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.put("/projects/{project_id}", response_model=dict)
+@app.put("/projects/{project_id}", response_model=Project)
 async def update_project(project_id: str, project: ProjectCreate, user_data: dict = Depends(require_roles("owner"))):
     try:
         response = supabase.table("projects").update({
@@ -461,11 +689,19 @@ async def update_project(project_id: str, project: ProjectCreate, user_data: dic
             "status": project.status,
             "description": project.description,
             "budget": project.budget,
+            "currency": project.currency,
+            "progress": project.progress,
             "start_date": project.start_date.date().isoformat() if project.start_date else None,
             "end_date": project.end_date.date().isoformat() if project.end_date else None,
             "updated_at": datetime.utcnow().isoformat(),
-        }).eq("id", project_id).execute()
+        }).eq("id", project_id).select("*").execute()
+        if not response.data:
+            raise HTTPException(status_code=404, detail="Project not found")
+        _sync_project_assignments(project_id, project.developer_ids, user_data)
+        response.data[0]["assigned_developer_ids"] = project.developer_ids
         return response.data[0]
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -477,7 +713,7 @@ async def delete_project(project_id: str, user_data: dict = Depends(require_role
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.get("/clients/{client_id}/projects", response_model=List[dict])
+@app.get("/clients/{client_id}/projects", response_model=List[Project])
 async def get_client_projects(client_id: str, user_data: dict = Depends(require_roles("owner"))):
     try:
         response = supabase.table("projects").select("*").eq("client_id", client_id).execute()
@@ -485,10 +721,78 @@ async def get_client_projects(client_id: str, user_data: dict = Depends(require_
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+@app.get("/task-projects", response_model=List[dict])
+async def get_task_projects(user_data: dict = Depends(require_roles("owner", "sales", "developer"))):
+    try:
+        query = supabase.table("projects").select("id, project_code, client_id, name")
+        if user_data.get("role") == "developer":
+            project_ids = assigned_project_ids(user_data)
+            if not project_ids:
+                return []
+            query = query.in_("id", project_ids)
+        return query.execute().data or []
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
 @app.get("/leads", response_model=List[dict])
 async def get_leads(user_data: dict = Depends(require_roles("owner", "sales"))):
     try:
-        return owned_records("leads", user_data)
+        leads = owned_records("leads", user_data)
+        client_ids = list({lead.get("client_id") for lead in leads if lead.get("client_id")})
+        clients = supabase.table("clients").select("id, client_code").in_("id", client_ids).execute().data or [] if client_ids else []
+        client_codes = {client["id"]: client.get("client_code") for client in clients}
+        for lead in leads:
+            lead["client_code"] = client_codes.get(lead.get("client_id"))
+            lead["currency"] = lead.get("currency") or "INR"
+        return leads
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/leads/{lead_id}/convert", response_model=dict)
+async def convert_lead_to_client(lead_id: str, user_data: dict = Depends(require_roles("owner", "sales"))):
+    try:
+        lead_result = scope_to_user(
+            supabase.table("leads").select("*").eq("id", lead_id),
+            user_data,
+        ).maybe_single().execute()
+        lead = lead_result.data
+        if not lead:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        if lead.get("client_id"):
+            client_result = supabase.table("clients").select("*").eq("id", lead["client_id"]).maybe_single().execute()
+            return {"lead": lead, "client": client_result.data}
+
+        email = str(lead.get("email") or "").strip()
+        if not email:
+            raise HTTPException(status_code=422, detail="A lead email is required to convert it to a client")
+
+        matching_clients = supabase.table("clients").select("*").ilike("email", email).limit(1).execute().data or []
+        if matching_clients:
+            client = matching_clients[0]
+        else:
+            client_result = supabase.table("clients").insert({
+                "user_id": get_user_id(user_data),
+                "name": lead.get("contact") or lead.get("company") or email,
+                "email": email,
+                "phone": lead.get("phone"),
+                "company": lead.get("company"),
+                "status": "active",
+                "notes": lead.get("notes"),
+            }).select("*").execute()
+            client = client_result.data[0]
+
+        updated_lead = scope_to_user(
+            supabase.table("leads").update({
+                "client_id": client["id"],
+                "updated_at": datetime.utcnow().isoformat(),
+            }).eq("id", lead_id),
+            user_data,
+        ).select("*").execute()
+        if not updated_lead.data:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        return {"lead": updated_lead.data[0], "client": client}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -505,8 +809,9 @@ async def get_lead(lead_id: str, user_data: dict = Depends(require_roles("owner"
 
 @app.post("/leads", response_model=dict)
 async def create_lead(lead: Dict[str, Any], user_data: dict = Depends(require_roles("owner", "sales"))):
-    fields = ("company", "contact", "email", "phone", "deal_value", "stage", "probability", "status", "notes", "source", "industry", "company_size", "location", "tags", "last_contact", "next_followup")
+    fields = ("company", "contact", "email", "phone", "deal_value", "currency", "stage", "probability", "status", "notes", "source", "industry", "company_size", "location", "tags", "last_contact", "next_followup")
     values = {key: lead[key] for key in fields if key in lead}
+    values["currency"] = validate_currency(values.get("currency", "INR"))
     values.update({"user_id": get_user_id(user_data), "updated_at": datetime.utcnow().isoformat()})
     try:
         result = supabase.table("leads").insert(values).execute()
@@ -516,8 +821,10 @@ async def create_lead(lead: Dict[str, Any], user_data: dict = Depends(require_ro
 
 @app.put("/leads/{lead_id}", response_model=dict)
 async def update_lead(lead_id: str, lead: Dict[str, Any], user_data: dict = Depends(require_roles("owner", "sales"))):
-    fields = ("company", "contact", "email", "phone", "deal_value", "stage", "probability", "status", "notes", "source", "industry", "company_size", "location", "tags", "last_contact", "next_followup")
+    fields = ("company", "contact", "email", "phone", "deal_value", "currency", "stage", "probability", "status", "notes", "source", "industry", "company_size", "location", "tags", "last_contact", "next_followup")
     values = {key: lead[key] for key in fields if key in lead}
+    if "currency" in values:
+        values["currency"] = validate_currency(values["currency"])
     values["updated_at"] = datetime.utcnow().isoformat()
     try:
         result = scope_to_user(
@@ -553,11 +860,41 @@ async def get_conversations(user_data: dict = Depends(require_roles("owner", "sa
 @app.get("/followups", response_model=List[dict])
 async def get_followups(user_data: dict = Depends(require_roles("owner", "sales"))):
     try:
-        return owned_records("followups", user_data)
+        return enrich_record_links(owned_records("followups", user_data))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.get("/developers", response_model=List[dict])
+@app.post("/followups", response_model=dict)
+async def create_followup(followup: Dict[str, Any], user_data: dict = Depends(require_roles("owner", "sales"))):
+    required = ("company", "contact", "due_date", "type", "notes")
+    missing = [field for field in required if not str(followup.get(field) or "").strip()]
+    if missing:
+        raise HTTPException(status_code=422, detail=f"Required follow-up fields: {', '.join(missing)}")
+    values = {
+        "user_id": get_user_id(user_data),
+        "lead_id": followup.get("lead_id") or None,
+        "client_id": followup.get("client_id") or None,
+        "project_id": followup.get("project_id") or None,
+        "assigned_to": followup.get("assigned_to") or None,
+        "assigned_role": followup.get("assigned_role") or None,
+        "company": followup["company"],
+        "contact": followup["contact"],
+        "due_date": followup["due_date"],
+        "status": followup.get("status", "pending"),
+        "type": followup["type"],
+        "notes": followup["notes"],
+        "priority": followup.get("priority", "medium"),
+        "deal_value": followup.get("deal_value"),
+        "currency": validate_currency(followup.get("currency", "INR")),
+        "last_contact": followup.get("last_contact") or None,
+    }
+    try:
+        result = supabase.table("followups").insert(values).select("*").execute()
+        return enrich_record_links(result.data)[0]
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/developers", response_model=List[Developer])
 async def get_developers(user_data: dict = Depends(require_roles("owner", "developer"))):
     try:
         query = supabase.table("developers").select("*")
@@ -567,7 +904,7 @@ async def get_developers(user_data: dict = Depends(require_roles("owner", "devel
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.post("/developers", response_model=dict)
+@app.post("/developers", response_model=Developer)
 async def create_developer(developer: Dict[str, Any], user_data: dict = Depends(require_roles("owner"))):
     values = {
         "user_id": get_user_id(user_data),
@@ -581,7 +918,7 @@ async def create_developer(developer: Dict[str, Any], user_data: dict = Depends(
     if not values["name"] or not values["email"]:
         raise HTTPException(status_code=422, detail="Developer name and email are required")
     try:
-        result = supabase.table("developers").insert(values).execute()
+        result = supabase.table("developers").insert(values).select("*").execute()
         return result.data[0]
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -594,8 +931,23 @@ async def get_assignments(user_data: dict = Depends(require_roles("owner", "deve
             developer_ids = [developer["id"] for developer in developer_rows]
             if not developer_ids:
                 return []
-            return supabase.table("assignments").select("*").in_("developer_id", developer_ids).execute().data or []
-        return supabase.table("assignments").select("*").execute().data or []
+            rows = supabase.table("assignments").select("*").in_("developer_id", developer_ids).execute().data or []
+        else:
+            rows = supabase.table("assignments").select("*").execute().data or []
+        project_ids = list({row.get("project_id") for row in rows if row.get("project_id")})
+        developer_ids = list({row.get("developer_id") for row in rows if row.get("developer_id")})
+        projects = supabase.table("projects").select("id, project_code, name").in_("id", project_ids).execute().data or [] if project_ids else []
+        developers = supabase.table("developers").select("id, dev_code, name").in_("id", developer_ids).execute().data or [] if developer_ids else []
+        projects_by_id = {project["id"]: project for project in projects}
+        developers_by_id = {developer["id"]: developer for developer in developers}
+        for row in rows:
+            project = projects_by_id.get(row.get("project_id"), {})
+            developer = developers_by_id.get(row.get("developer_id"), {})
+            row["project_code"] = project.get("project_code")
+            row["project_name"] = project.get("name")
+            row["dev_code"] = developer.get("dev_code")
+            row["developer_name"] = developer.get("name")
+        return rows
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -617,6 +969,7 @@ async def create_expense(expense: Dict[str, Any], user_data: dict = Depends(requ
         "user_id": get_user_id(user_data),
         "category": category,
         "amount": amount or 0,
+        "currency": validate_currency(expense.get("currency", "INR")),
         "description": expense.get("description") or expense.get("name") or details,
         "date": expense.get("date") or datetime.utcnow().date().isoformat(),
         "status": expense.get("status", "pending"),
@@ -630,7 +983,48 @@ async def create_expense(expense: Dict[str, Any], user_data: dict = Depends(requ
 @app.get("/payments", response_model=List[dict])
 async def get_payments(user_data: dict = Depends(require_roles("owner"))):
     try:
-        return owned_records("payments", user_data)
+        rows = owned_records("payments", user_data)
+        client_ids = list({row.get("client_id") for row in rows if row.get("client_id")})
+        project_ids = list({row.get("project_id") for row in rows if row.get("project_id")})
+        clients = supabase.table("clients").select("id, client_code, name").in_("id", client_ids).execute().data or [] if client_ids else []
+        projects = supabase.table("projects").select("id, project_code, name").in_("id", project_ids).execute().data or [] if project_ids else []
+        clients_by_id = {client["id"]: client for client in clients}
+        projects_by_id = {project["id"]: project for project in projects}
+        for row in rows:
+            client = clients_by_id.get(row.get("client_id"), {})
+            project = projects_by_id.get(row.get("project_id"), {})
+            row["client_code"] = client.get("client_code")
+            row["client_name"] = client.get("name")
+            row["project_code"] = project.get("project_code")
+            row["project_name"] = project.get("name")
+            row["amount"] = float(row.get("amount") or 0)
+            row["currency"] = row.get("currency") or "INR"
+        return rows
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/payments/{payment_id}", response_model=dict)
+async def get_payment(payment_id: str, user_data: dict = Depends(require_roles("owner"))):
+    try:
+        result = supabase.table("payments").select("*").eq("id", payment_id).maybe_single().execute()
+        if not result.data:
+            raise HTTPException(status_code=404, detail="Payment not found")
+        payment = result.data
+        payment["amount"] = float(payment.get("amount") or 0)
+        payment["currency"] = payment.get("currency") or "INR"
+        if payment.get("client_id"):
+            client_result = supabase.table("clients").select("client_code, name").eq("id", payment["client_id"]).maybe_single().execute()
+            client = client_result.data or {}
+            payment["client_code"] = client.get("client_code")
+            payment["client_name"] = client.get("name")
+        if payment.get("project_id"):
+            project_result = supabase.table("projects").select("project_code, name").eq("id", payment["project_id"]).maybe_single().execute()
+            project = project_result.data or {}
+            payment["project_code"] = project.get("project_code")
+            payment["project_name"] = project.get("name")
+        return payment
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -640,20 +1034,46 @@ async def create_payment(payment: Dict[str, Any], user_data: dict = Depends(requ
         "user_id": get_user_id(user_data),
         "type": payment.get("type") or payment.get("category") or "Other",
         "amount": payment.get("amount", 0),
+        "currency": validate_currency(payment.get("currency", "INR")),
+        "client_id": payment.get("client_id") or None,
+        "project_id": payment.get("project_id") or None,
         "date": payment.get("date") or datetime.utcnow().date().isoformat(),
+        "due_date": payment.get("due_date") or None,
         "status": payment.get("status", "pending"),
         "description": payment.get("description") or payment.get("name") or "",
     }
     try:
-        result = supabase.table("payments").insert(values).execute()
+        result = supabase.table("payments").insert(values).select("*").execute()
         return result.data[0]
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.put("/payments/{payment_id}", response_model=dict)
+async def update_payment(payment_id: str, payment: Dict[str, Any], user_data: dict = Depends(require_roles("owner"))):
+    fields = ("type", "amount", "currency", "client_id", "project_id", "date", "due_date", "status", "description")
+    values = {key: payment[key] for key in fields if key in payment}
+    if "currency" in payment:
+        values["currency"] = validate_currency(payment["currency"])
+    values["updated_at"] = datetime.utcnow().isoformat()
+    try:
+        result = supabase.table("payments").update(values).eq("id", payment_id).select("*").execute()
+        if not result.data:
+            raise HTTPException(status_code=404, detail="Payment not found")
+        return result.data[0]
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/tasks", response_model=List[dict])
 async def get_tasks(user_data: dict = Depends(require_roles("owner", "sales", "developer"))):
     try:
-        return owned_records("tasks", user_data)
+        if user_data.get("role") != "developer":
+            return enrich_record_links(owned_records("tasks", user_data))
+        user_id = get_user_id(user_data)
+        created = supabase.table("tasks").select("*").eq("user_id", user_id).execute().data or []
+        assigned = supabase.table("tasks").select("*").eq("assigned_to", user_id).execute().data or []
+        return enrich_record_links(list({task["id"]: task for task in created + assigned}.values()))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -665,12 +1085,17 @@ async def create_task(task: Dict[str, Any], user_data: dict = Depends(require_ro
         "description": task.get("description") or task.get("details"),
         "status": task.get("status", "pending"),
         "due_date": task.get("due_date"),
+        "client_id": task.get("client_id") or None,
+        "project_id": task.get("project_id") or None,
+        "lead_id": task.get("lead_id") or None,
+        "assigned_to": task.get("assigned_to") or None,
+        "assigned_role": task.get("assigned_role") or None,
     }
     if not values["title"]:
         raise HTTPException(status_code=422, detail="Task title is required")
     try:
-        result = supabase.table("tasks").insert(values).execute()
-        return result.data[0]
+        result = supabase.table("tasks").insert(values).select("*").execute()
+        return enrich_record_links(result.data)[0]
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -678,7 +1103,8 @@ async def create_task(task: Dict[str, Any], user_data: dict = Depends(require_ro
 async def get_settings(user_data: dict = Depends(require_roles("owner"))):
     try:
         result = supabase.table("workspace_settings").select("preferences").eq("user_id", get_user_id(user_data)).maybe_single().execute()
-        return result.data or {"preferences": {}}
+        data = _response_data(result, {})
+        return data if isinstance(data, dict) else {"preferences": {}}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -686,6 +1112,8 @@ async def get_settings(user_data: dict = Depends(require_roles("owner"))):
 async def get_profile(user_data: dict = Depends(require_roles("owner"))):
     metadata = user_data.get("user_metadata") or {}
     return {
+        "id": get_user_id(user_data),
+        "user_code": user_data.get("user_code"),
         "name": metadata.get("name") or metadata.get("full_name") or "",
         "email": user_data.get("email") or "",
     }
@@ -693,12 +1121,14 @@ async def get_profile(user_data: dict = Depends(require_roles("owner"))):
 @app.put("/settings", response_model=dict)
 async def update_settings(settings: Dict[str, Any], user_data: dict = Depends(require_roles("owner"))):
     try:
+        preferences = settings.get("preferences", settings)
         result = supabase.table("workspace_settings").upsert({
             "user_id": get_user_id(user_data),
-            "preferences": settings.get("preferences", settings),
+            "preferences": preferences,
             "updated_at": datetime.utcnow().isoformat(),
         }).execute()
-        return result.data[0]
+        rows = _response_data(result, [])
+        return rows[0] if isinstance(rows, list) and rows else {"preferences": preferences}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -738,8 +1168,16 @@ async def update_profile(profile: Dict[str, Any], user_data: dict = Depends(requ
             "email": email,
             "full_name": name,
             "updated_at": datetime.utcnow().isoformat(),
-        }).execute()
-        return {"name": name, "email": email}
+        }).select("id, user_code").execute()
+        rows = _response_data(result, [])
+        if not isinstance(rows, list) or not rows:
+            raise HTTPException(status_code=500, detail="Unable to load updated user profile")
+        return {
+            "id": rows[0]["id"],
+            "user_code": rows[0].get("user_code"),
+            "name": name,
+            "email": email,
+        }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
