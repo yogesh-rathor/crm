@@ -57,7 +57,7 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
   const isNewRecord = segments[segments.length - 1] === "new";
   const isAssignmentPage = (root === "developers" && subSection === "assignments") || root === "developer-progress";
   const supportsRecords = ["developers", "expenses", "payments", "tasks", "developer-progress"].includes(root);
-  const canCreateRecord = supportsRecords && root !== "developer-progress" && !isAssignmentPage;
+  const canCreateRecord = supportsRecords && root !== "developer-progress" && (!isAssignmentPage || root === "developers");
   const pageTitle = segments
     .filter((segment) => segment !== "new")
     .map(titleCase)
@@ -154,7 +154,7 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-zinc-400">
             Records shown here are loaded from your StudioCRM workspace.
           </p>
-          {canCreateRecord && <Link href={`${sectionPath}/new`} className="mt-5 inline-flex btn-primary">Add {titleCase(entityLabel)}</Link>}
+          {canCreateRecord && <Link href={isAssignmentPage ? `${sectionPath}/assignments/new` : `${sectionPath}/new`} className="mt-5 inline-flex btn-primary">Add {titleCase(entityLabel)}</Link>}
           {loading ? <p className="mt-6 text-sm text-slate-500 dark:text-zinc-400">Loading records...</p> : null}
           {supportsRecords && !loading && records.length > 0 && (
             <ul className="mt-6 divide-y divide-slate-100 dark:divide-[#27272A]">

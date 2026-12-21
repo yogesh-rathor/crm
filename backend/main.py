@@ -9,7 +9,7 @@ from fastapi import FastAPI, Depends, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional, List, Dict, Any, Literal
 import os
 import re
@@ -18,6 +18,7 @@ import traceback
 from dotenv import load_dotenv
 from supabase import create_client, Client
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from uuid import UUID
 
 # Load environment variables
 load_dotenv()
@@ -65,6 +66,25 @@ def _safe_error_detail(detail: Any) -> Any:
         if any(marker in normalized for marker in database_markers):
             return "The request could not be completed. Please try again or contact the workspace owner."
     return detail
+
+
+def _actionable_error(exc: Exception, action: str) -> str:
+    message = str(exc).lower()
+    if "23503" in message or "foreign key" in message:
+        return "A linked record no longer exists. Refresh the form and select valid records."
+    if "23505" in message or "duplicate key" in message:
+        return "This assignment or record already exists."
+    if "23514" in message or "check constraint" in message:
+        return "One of the selected values is invalid. Check the status and role choices."
+    if "22p02" in message or "invalid input syntax" in message:
+        return "Check the selected record IDs, date, and numeric values, then try again."
+    if any(marker in message for marker in ("42703", "42p01", "pgrst204", "pgrst205", "schema cache")) or (
+        "does not exist" in message and any(marker in message for marker in ("column", "relation"))
+    ):
+        return "The database is missing a required CRM column. Apply the latest backend migrations and retry."
+    if "42501" in message or "permission denied" in message:
+        return "The database denied this operation. Verify the Supabase service-role configuration."
+    return f"Unable to {action}. Verify the submitted values and try again."
 
 
 @app.exception_handler(HTTPException)
@@ -124,11 +144,16 @@ class ProjectBase(BaseModel):
     budget: Optional[float] = None
     currency: Literal["INR", "USD", "EUR", "GBP", "AED"] = "INR"
     progress: int = Field(default=0, ge=0, le=100)
-    start_date: Optional[datetime] = None
-    end_date: Optional[datetime] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
 
 class ProjectCreate(ProjectBase):
     developer_ids: List[str] = Field(default_factory=list)
+
+class AssignmentCreate(BaseModel):
+    project_id: str
+    developer_id: str
+    hours_allocated: Optional[float] = Field(default=None, ge=0)
 
 class Project(ProjectBase):
     id: str
@@ -545,7 +570,7 @@ async def update_user_role(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=_actionable_error(e, "update the user role"))
 
 @app.get("/team-members", response_model=List[dict])
 async def list_team_members(user_data: dict = Depends(require_roles("owner", "sales", "developer"))):
@@ -707,8 +732,8 @@ async def create_project(project: ProjectCreate, user_data: dict = Depends(requi
             "budget": project.budget,
             "currency": project.currency,
             "progress": project.progress,
-            "start_date": project.start_date.date().isoformat() if project.start_date else None,
-            "end_date": project.end_date.date().isoformat() if project.end_date else None,
+            "start_date": project.start_date.isoformat() if project.start_date else None,
+            "end_date": project.end_date.isoformat() if project.end_date else None,
             "created_at": datetime.utcnow().isoformat(),
             "updated_at": datetime.utcnow().isoformat(),
         }).execute()
@@ -722,7 +747,7 @@ async def create_project(project: ProjectCreate, user_data: dict = Depends(requi
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=_actionable_error(e, "create the project"))
 
 @app.put("/projects/{project_id}", response_model=Project)
 async def update_project(project_id: str, project: ProjectCreate, user_data: dict = Depends(require_roles("owner"))):
@@ -735,8 +760,8 @@ async def update_project(project_id: str, project: ProjectCreate, user_data: dic
             "budget": project.budget,
             "currency": project.currency,
             "progress": project.progress,
-            "start_date": project.start_date.date().isoformat() if project.start_date else None,
-            "end_date": project.end_date.date().isoformat() if project.end_date else None,
+            "start_date": project.start_date.isoformat() if project.start_date else None,
+            "end_date": project.end_date.isoformat() if project.end_date else None,
             "updated_at": datetime.utcnow().isoformat(),
         }).eq("id", project_id).execute()
         rows = _response_rows(response)
@@ -748,7 +773,7 @@ async def update_project(project_id: str, project: ProjectCreate, user_data: dic
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=_actionable_error(e, "update the project"))
 
 @app.delete("/projects/{project_id}")
 async def delete_project(project_id: str, user_data: dict = Depends(require_roles("owner"))):
@@ -843,7 +868,7 @@ async def convert_lead_to_client(lead_id: str, user_data: dict = Depends(require
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=_actionable_error(e, "convert the lead to a client"))
 
 @app.get("/leads/{lead_id}", response_model=dict)
 async def get_lead(lead_id: str, user_data: dict = Depends(require_roles("owner", "sales"))):
@@ -872,6 +897,19 @@ async def create_lead(lead: Dict[str, Any], user_data: dict = Depends(require_ro
 async def update_lead(lead_id: str, lead: Dict[str, Any], user_data: dict = Depends(require_roles("owner", "sales"))):
     fields = ("company", "contact", "email", "phone", "deal_value", "currency", "stage", "probability", "status", "notes", "source", "industry", "company_size", "location", "tags", "last_contact", "next_followup")
     values = {key: lead[key] for key in fields if key in lead}
+    allowed_stages = {"Qualification", "Discovery", "Proposal", "Negotiation", "Closed"}
+    allowed_statuses = {"active", "warm", "cold", "closed_won", "closed_lost"}
+    if "stage" in values and (not isinstance(values["stage"], str) or values["stage"] not in allowed_stages):
+        raise HTTPException(status_code=422, detail="Choose a valid lead stage.")
+    if "status" in values and (not isinstance(values["status"], str) or values["status"] not in allowed_statuses):
+        raise HTTPException(status_code=422, detail="Choose a valid lead status.")
+    if "probability" in values:
+        try:
+            values["probability"] = int(values["probability"])
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Win probability must be a whole number from 0 to 100.")
+        if not 0 <= values["probability"] <= 100:
+            raise HTTPException(status_code=422, detail="Win probability must be a whole number from 0 to 100.")
     if "currency" in values:
         values["currency"] = validate_currency(values["currency"])
     values["updated_at"] = datetime.utcnow().isoformat()
@@ -886,7 +924,7 @@ async def update_lead(lead_id: str, lead: Dict[str, Any], user_data: dict = Depe
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=_actionable_error(e, "update the lead"))
 
 @app.delete("/leads/{lead_id}")
 async def delete_lead(lead_id: str, user_data: dict = Depends(require_roles("owner", "sales"))):
@@ -1009,6 +1047,70 @@ async def get_assignments(user_data: dict = Depends(require_roles("owner", "deve
         return rows
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/assignments", response_model=dict)
+async def create_assignment(assignment: AssignmentCreate, user_data: dict = Depends(require_roles("owner"))):
+    try:
+        for field, value in (("project_id", assignment.project_id), ("developer_id", assignment.developer_id)):
+            try:
+                UUID(value)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail=f"Choose a valid {field.replace('_', ' ')}.")
+
+        project_result = (
+            supabase.table("projects")
+            .select("id, project_code, name")
+            .eq("id", assignment.project_id)
+            .maybe_single()
+            .execute()
+        )
+        project = _response_data(project_result)
+        if not project:
+            raise HTTPException(status_code=404, detail="Select an existing project.")
+
+        developer_result = (
+            supabase.table("developers")
+            .select("id, dev_code, name")
+            .eq("id", assignment.developer_id)
+            .maybe_single()
+            .execute()
+        )
+        developer = _response_data(developer_result)
+        if not developer:
+            raise HTTPException(status_code=404, detail="Select an existing developer.")
+
+        existing_result = (
+            supabase.table("assignments")
+            .select("id")
+            .eq("project_id", assignment.project_id)
+            .eq("developer_id", assignment.developer_id)
+            .limit(1)
+            .execute()
+        )
+        if _response_rows(existing_result):
+            raise HTTPException(status_code=409, detail="This developer is already assigned to the selected project.")
+
+        result = supabase.table("assignments").insert({
+            "user_id": get_user_id(user_data),
+            "project_id": assignment.project_id,
+            "developer_id": assignment.developer_id,
+            "hours_allocated": assignment.hours_allocated,
+            "status": "assigned",
+        }).execute()
+        rows = _response_rows(result)
+        if not rows:
+            raise HTTPException(status_code=500, detail="Assignment was saved but could not be loaded.")
+
+        created = rows[0]
+        created["project_code"] = project.get("project_code")
+        created["project_name"] = project.get("name")
+        created["dev_code"] = developer.get("dev_code")
+        created["developer_name"] = developer.get("name")
+        return created
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=_actionable_error(e, "create the assignment"))
 
 @app.get("/expenses", response_model=List[dict])
 async def get_expenses(user_data: dict = Depends(require_roles("owner"))):
@@ -1144,20 +1246,49 @@ async def get_tasks(user_data: dict = Depends(require_roles("owner", "sales", "d
 
 @app.post("/tasks", response_model=dict)
 async def create_task(task: Dict[str, Any], user_data: dict = Depends(require_roles("owner", "sales", "developer"))):
-    values = {
-        "user_id": get_user_id(user_data),
-        "title": task.get("title") or task.get("name", ""),
-        "description": task.get("description") or task.get("details"),
-        "status": task.get("status", "pending"),
-        "due_date": task.get("due_date"),
+    title = str(task.get("title") or task.get("name") or "").strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="Task title is required.")
+
+    status_value = task.get("status") or "pending"
+    if not isinstance(status_value, str) or status_value not in {"pending", "in_progress", "completed"}:
+        raise HTTPException(status_code=422, detail="Choose a valid task status.")
+
+    due_date = task.get("due_date") or None
+    if due_date is not None:
+        if not isinstance(due_date, str):
+            raise HTTPException(status_code=422, detail="Due date must be a date in YYYY-MM-DD format.")
+        try:
+            date.fromisoformat(due_date)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Due date must be a date in YYYY-MM-DD format.")
+
+    linked_ids = {
         "client_id": task.get("client_id") or None,
         "project_id": task.get("project_id") or None,
         "lead_id": task.get("lead_id") or None,
         "assigned_to": task.get("assigned_to") or None,
-        "assigned_role": task.get("assigned_role") or None,
     }
-    if not values["title"]:
-        raise HTTPException(status_code=422, detail="Task title is required")
+    for field, value in linked_ids.items():
+        if value is not None:
+            try:
+                UUID(str(value))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail=f"{field.replace('_', ' ').capitalize()} must reference a valid record.")
+
+    assigned_role = task.get("assigned_role") or None
+    if assigned_role is not None and (not isinstance(assigned_role, str) or assigned_role not in {"owner", "sales", "developer"}):
+        raise HTTPException(status_code=422, detail="Choose a valid assignee role.")
+
+    values = {
+        "user_id": get_user_id(user_data),
+        "title": title,
+        "description": task.get("description") or task.get("details") or None,
+        "status": status_value,
+        "due_date": due_date,
+        **linked_ids,
+        "assigned_role": assigned_role,
+    }
     try:
         result = supabase.table("tasks").insert(values).execute()
         rows = _response_rows(result)
@@ -1167,7 +1298,7 @@ async def create_task(task: Dict[str, Any], user_data: dict = Depends(require_ro
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=_actionable_error(e, "create the task"))
 
 @app.get("/settings", response_model=dict)
 async def get_settings(user_data: dict = Depends(require_roles("owner"))):

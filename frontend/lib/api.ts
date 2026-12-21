@@ -56,7 +56,16 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   }
   const payload = await response.json().catch(() => null)
   if (!response.ok) {
-    const detail = payload && typeof payload.detail === 'string' ? payload.detail : `Request failed (${response.status})`
+    const rawDetail = payload?.detail
+    const detail = typeof rawDetail === 'string'
+      ? rawDetail
+      : Array.isArray(rawDetail)
+        ? rawDetail.map((item: { loc?: unknown[]; msg?: unknown }) => {
+          const location = Array.isArray(item?.loc) ? item.loc.filter((part) => part !== 'body').join('.') : ''
+          const message = typeof item?.msg === 'string' ? item.msg : 'Invalid value'
+          return location ? `${location}: ${message}` : message
+        }).join('; ') || `Request failed (${response.status})`
+        : `Request failed (${response.status})`
     throw new Error(detail)
   }
   return payload as T

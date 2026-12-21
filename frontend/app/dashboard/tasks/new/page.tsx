@@ -61,6 +61,7 @@ export default function NewTaskPage() {
         project_id: form.project_id || null,
         lead_id: form.lead_id || null,
         assigned_to: form.assigned_to || null,
+        due_date: form.due_date || null,
         assigned_role: members.find((member) => member.id === form.assigned_to)?.role || null,
       })
       router.push('/dashboard/tasks')

@@ -88,11 +88,14 @@ export default function ProjectForm({ projectId }: { projectId?: string }) {
     setError('')
     try {
       const payload = {
-        ...form,
+        name: form.name.trim(),
         client_id: clientId,
         developer_ids: developerIds,
-        budget: form.budget ? Number(form.budget) : null,
-        progress: Number(form.progress),
+        status: form.status,
+        description: form.description.trim() || null,
+        budget: form.budget.trim() ? Number(form.budget) : null,
+        progress: Math.round(Number(form.progress)),
+        currency: form.currency,
         start_date: form.start_date || null,
         end_date: form.end_date || null,
       }
@@ -132,12 +135,26 @@ export default function ProjectForm({ projectId }: { projectId?: string }) {
                 <p className="text-slate-600 dark:text-zinc-300">{selectedClient.company || 'Company not provided'} · {selectedClient.phone || 'Phone not provided'}</p>
               </aside>
             )}
-            <label className="block text-sm font-medium">Assigned developers
-              <select className="input mt-1 min-h-32" multiple value={developerIds} onChange={(event) => setDeveloperIds(Array.from(event.target.selectedOptions, (option) => option.value))}>
-                {developers.map((developer) => <option key={developer.id} value={developer.id}>{developer.dev_code || 'DEV'} — {developer.name}</option>)}
-              </select>
-              <span className="mt-1 block text-xs text-slate-500 dark:text-zinc-400">Use Ctrl (Windows) or Command (Mac) to select multiple developers.</span>
-            </label>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Assigned developers</legend>
+              {developers.length ? <div className="grid gap-2 sm:grid-cols-2">
+                {developers.map((developer) => {
+                  const checked = developerIds.includes(developer.id)
+                  return <label key={developer.id} className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-3 transition-colors ${checked ? 'border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30' : 'border-slate-200 bg-white hover:border-slate-300 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:border-zinc-600'}`}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(event) => setDeveloperIds((current) => event.target.checked
+                        ? [...current, developer.id]
+                        : current.filter((id) => id !== developer.id))}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+                    />
+                    <span className="rounded-full bg-blue-100 px-2.5 py-1 text-xs font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">{developer.dev_code || 'DEV'}</span>
+                    <span className="min-w-0 truncate text-sm font-medium">{developer.name}</span>
+                  </label>
+                })}
+              </div> : <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-500 dark:bg-[#09090B] dark:text-zinc-400">No developers available to assign.</p>}
+            </fieldset>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block text-sm font-medium">Status
                 <select className="input mt-1" value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}>
