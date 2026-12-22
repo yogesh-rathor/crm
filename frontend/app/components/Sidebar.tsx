@@ -9,19 +9,29 @@ import type { LucideIcon } from 'lucide-react'
 import {
   BarChart3,
   Banknote,
+  Building2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   ClipboardList,
   Code2,
   CheckSquare,
+  FolderKanban,
+  Home,
+  LayoutGrid,
   LayoutDashboard,
   LogOut,
   Menu,
+  Receipt,
+  Search,
   Settings,
   ShoppingBag,
+  Target,
   Timer,
   TrendingDown,
   Users,
+  Wallet,
   X,
 } from 'lucide-react'
 
@@ -33,11 +43,29 @@ interface MenuItem {
   exact?: boolean
 }
 
-export default function Sidebar() {
+const desktopItems: { icon: LucideIcon; label: string; path: string }[] = [
+  { icon: Target, label: 'Leads', path: '/dashboard/sales/leads' },
+  { icon: Building2, label: 'Clients', path: '/dashboard/clients' },
+  { icon: FolderKanban, label: 'Projects', path: '/dashboard/projects' },
+  { icon: ClipboardCheck, label: 'Tasks', path: '/dashboard/tasks' },
+  { icon: Code2, label: 'Developers', path: '/dashboard/developers' },
+  { icon: Wallet, label: 'Payments', path: '/dashboard/payments' },
+  { icon: Receipt, label: 'Expenses', path: '/dashboard/expenses' },
+  { icon: Settings, label: 'Settings', path: '/dashboard/settings' },
+]
+
+export default function Sidebar({
+  collapsed,
+  onToggleCollapse,
+}: {
+  collapsed: boolean
+  onToggleCollapse: () => void
+}) {
   const pathname = usePathname()
   const router = useRouter()
 
   const [userRole, setUserRole] = useState<UserRole>('pending')
+  const [moduleSearch, setModuleSearch] = useState('')
   useEffect(() => {
     setUserRole(getUserRole())
   }, [])
@@ -170,6 +198,9 @@ export default function Sidebar() {
   ]
 
   const visibleMenuItems = menuItems.filter((item) => canAccessPath(userRole, item.path))
+  const visibleDesktopItems = desktopItems
+    .filter((item) => canAccessPath(userRole, item.path))
+    .filter((item) => item.label.toLowerCase().includes(moduleSearch.trim().toLowerCase()))
 
   useEffect(() => {
     const parentPath = ['/dashboard/sales', '/dashboard/clients', '/dashboard/projects', '/dashboard/developers', '/dashboard/developer-progress', '/dashboard/payments', '/dashboard/expenses', '/dashboard/analytics', '/dashboard/settings']
@@ -178,6 +209,91 @@ export default function Sidebar() {
   }, [pathname])
 
   return (
+    <>
+    <aside className={`fixed left-0 top-0 z-40 hidden h-screen flex-col border-r border-slate-700 bg-[#1E293B] text-white shadow-xl transition-[width] duration-200 md:flex ${collapsed ? 'w-[68px]' : 'w-[220px]'}`}>
+      <div className={`flex h-16 shrink-0 items-center border-b border-slate-700 ${collapsed ? 'justify-between px-1' : 'justify-between px-4'}`}>
+        <Link href="/dashboard" title="StudioCRM" className="flex min-w-0 items-center gap-2">
+          <span className={`flex shrink-0 items-center justify-center rounded-lg bg-blue-500 font-bold text-white ${collapsed ? 'h-7 w-7 text-xs' : 'h-8 w-8 text-sm'}`}>S</span>
+          {!collapsed && <span className="truncate text-lg font-bold tracking-tight">Studio<span className="text-blue-300">CRM</span></span>}
+        </Link>
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-300 transition hover:bg-[#334155] hover:text-white"
+        >
+          {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto py-3">
+        <nav aria-label="Primary navigation" className="space-y-1 px-2">
+          <Link
+            href="/dashboard"
+            title={collapsed ? 'Home' : undefined}
+            className={`flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-semibold transition-colors ${collapsed ? 'justify-center px-0' : ''} ${isActive('/dashboard', true) ? 'bg-[#334155] text-white' : 'text-slate-200 hover:bg-[#334155]/70 hover:text-white'}`}
+          >
+            <HomeIcon />
+            {!collapsed && <span>Home</span>}
+          </Link>
+          <Link
+            href="/dashboard/analytics"
+            title={collapsed ? 'Reports' : undefined}
+            className={`flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors ${collapsed ? 'justify-center px-0' : ''} ${isActive('/dashboard/analytics') ? 'bg-[#334155] text-white' : 'text-slate-200 hover:bg-[#334155]/70 hover:text-white'}`}
+          >
+            <BarChart3 className={`h-[18px] w-[18px] shrink-0 ${isActive('/dashboard/analytics') ? 'text-pink-300' : 'text-pink-400'}`} strokeWidth={1.8} />
+            {!collapsed && <span>Reports</span>}
+          </Link>
+        </nav>
+
+        <div className="mx-3 my-3 border-t border-slate-600" />
+
+        <div className={`${collapsed ? 'px-2' : 'px-3'}`}>
+          <div className={`flex h-9 items-center gap-2 ${collapsed ? 'justify-center' : ''}`} title={collapsed ? 'Modules' : undefined}>
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-pink-500 text-white">
+              <LayoutGrid className="h-4 w-4" strokeWidth={1.8} />
+            </span>
+            {!collapsed && <span className="text-sm font-semibold text-pink-100">Modules</span>}
+          </div>
+
+          {!collapsed && (
+            <label className="relative mt-2 block">
+              <span className="sr-only">Search modules</span>
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" strokeWidth={1.8} />
+              <input
+                type="search"
+                value={moduleSearch}
+                onChange={(event) => setModuleSearch(event.target.value)}
+                placeholder="Search"
+                className="h-9 w-full rounded-lg border border-slate-600 bg-[#243246] pl-8 pr-2 text-sm text-white placeholder:text-slate-400 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/30"
+              />
+            </label>
+          )}
+        </div>
+
+        <nav aria-label="Modules" className="mt-2 space-y-0.5 px-2">
+          {visibleDesktopItems.map(({ icon: Icon, label, path }) => {
+            const active = isActive(path)
+            return (
+              <Link
+                key={path}
+                href={path}
+                title={collapsed ? label : undefined}
+                className={`group flex h-9 items-center gap-3 rounded-lg px-3 text-sm transition-colors ${collapsed ? 'justify-center px-0' : ''} ${active ? 'bg-[#334155] font-semibold text-white' : 'text-slate-300 hover:bg-[#334155]/70 hover:text-white'}`}
+              >
+                <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-blue-200' : 'text-slate-400 group-hover:text-slate-200'}`} strokeWidth={1.8} />
+                {!collapsed && <span>{label}</span>}
+              </Link>
+            )
+          })}
+          {!collapsed && visibleDesktopItems.length === 0 && (
+            <p className="px-3 py-3 text-xs text-slate-400">No matching modules</p>
+          )}
+        </nav>
+      </div>
+    </aside>
+
     <div className={`sleek-scroll fixed left-0 top-0 z-40 w-full overflow-y-auto bg-[#09090B] text-white shadow-xl transition-all md:hidden ${mobileOpen ? 'max-h-screen' : 'max-h-14'}`}>
       {/* Logo */}
       <div className="flex shrink-0 items-center justify-between border-b border-[#27272A] bg-[#09090B] px-5 py-3 md:block md:px-6 md:py-6">
@@ -269,5 +385,10 @@ export default function Sidebar() {
         <ThemeToggleButton />
       </div>
     </div>
+    </>
   )
+}
+
+function HomeIcon() {
+  return <Home className="h-[18px] w-[18px] shrink-0 text-blue-300" strokeWidth={1.8} />
 }
