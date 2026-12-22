@@ -34,7 +34,11 @@ type ScheduledActivity = {
   href: string
   type: ActivityTab
 }
-type UserInfo = { name?: string; role?: UserRole }
+type UserInfo = { name?: string; email?: string; role?: UserRole }
+
+function displayName(user: { name?: string; email?: string }, fallbackRole: string) {
+  return user.name?.trim() || user.email?.split('@')[0]?.trim() || fallbackRole || 'there'
+}
 
 const cardClass = 'rounded-2xl border border-[#E6EAF0] bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,0.03)] dark:border-[#27272A] dark:bg-[#111114]'
 const tabLabels: Record<ActivityTab, string> = { tasks: 'Tasks', meetings: 'Meetings', calls: 'Calls' }
@@ -86,13 +90,13 @@ export default function DashboardPage() {
       const sessionRole = getUserRole()
       if (active) {
         setRole(sessionRole)
-        setUserName(sessionUser.name?.trim() || 'there')
+        setUserName(displayName(sessionUser, sessionRole))
       }
 
-      const identity = await api.get<{ name?: string; role?: string }>('/auth/me').catch(() => null)
+      const identity = await api.get<{ name?: string; email?: string; role?: string }>('/auth/me').catch(() => null)
       const resolvedRole = identity && isUserRole(identity.role) ? identity.role : sessionRole
       if (active) {
-        if (identity?.name?.trim()) setUserName(identity.name.trim())
+        if (identity) setUserName(displayName(identity, resolvedRole))
         setRole(resolvedRole)
       }
 
@@ -339,10 +343,11 @@ export default function DashboardPage() {
           {weekDates.map((date, index) => {
             const key = dateKey(date)
             const active = key === selectedKey
+            const isToday = key === todayKey
             return (
               <button key={key} type="button" onClick={() => setSelectedDate(date)} aria-pressed={active} aria-label={date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} className="flex flex-col items-center gap-1.5 py-1">
                 <span className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">{weekdayLabels[index]}</span>
-                <span className={`flex h-10 w-10 items-center justify-center rounded-xl text-sm font-semibold tabular-nums transition ${active ? 'bg-[#2563EB] text-white shadow-sm' : 'text-slate-700 hover:bg-blue-50 dark:text-zinc-300 dark:hover:bg-blue-950/40'}`}>{date.getDate()}</span>
+                <span className={`flex h-10 w-10 items-center justify-center rounded-xl text-sm font-semibold tabular-nums transition ${active ? 'bg-[#2563EB] text-white shadow-sm' : isToday ? 'bg-blue-50 text-[#2563EB] ring-1 ring-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-900' : 'text-slate-700 hover:bg-blue-50 dark:text-zinc-300 dark:hover:bg-blue-950/40'}`}>{date.getDate()}</span>
               </button>
             )
           })}

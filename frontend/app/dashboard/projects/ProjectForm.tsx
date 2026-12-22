@@ -84,6 +84,16 @@ export default function ProjectForm({ projectId }: { projectId?: string }) {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    const budget = form.budget.trim() ? Number(form.budget) : null
+    const progress = form.progress.trim() ? Number(form.progress) : 0
+    if (budget !== null && (!Number.isFinite(budget) || budget < 0)) {
+      setError('Enter a valid non-negative budget.')
+      return
+    }
+    if (!Number.isFinite(progress) || progress < 0 || progress > 100) {
+      setError('Progress must be a number from 0 to 100.')
+      return
+    }
     setSaving(true)
     setError('')
     try {
@@ -93,11 +103,11 @@ export default function ProjectForm({ projectId }: { projectId?: string }) {
         developer_ids: developerIds,
         status: form.status,
         description: form.description.trim() || null,
-        budget: form.budget.trim() ? Number(form.budget) : null,
-        progress: Math.round(Number(form.progress)),
+        budget,
+        progress: Math.round(progress),
         currency: form.currency,
-        start_date: form.start_date || null,
-        end_date: form.end_date || null,
+        start_date: form.start_date.trim() || null,
+        end_date: form.end_date.trim() || null,
       }
       if (projectId) await api.put(`/projects/${encodeURIComponent(projectId)}`, payload)
       else await api.post('/projects', payload)
@@ -150,6 +160,7 @@ export default function ProjectForm({ projectId }: { projectId?: string }) {
                       className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
                     />
                     <span className="rounded-full bg-blue-100 px-2.5 py-1 text-xs font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">{developer.dev_code || 'DEV'}</span>
+                    <span aria-hidden="true" className="text-slate-400">—</span>
                     <span className="min-w-0 truncate text-sm font-medium">{developer.name}</span>
                   </label>
                 })}

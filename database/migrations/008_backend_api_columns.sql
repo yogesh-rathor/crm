@@ -1,0 +1,183 @@
+CREATE SEQUENCE IF NOT EXISTS public.clients_client_code_seq;
+CREATE SEQUENCE IF NOT EXISTS public.projects_project_code_seq;
+CREATE SEQUENCE IF NOT EXISTS public.developers_dev_code_seq;
+
+ALTER TABLE public.clients
+  ADD COLUMN IF NOT EXISTS client_code TEXT,
+  ADD COLUMN IF NOT EXISTS user_id UUID,
+  ADD COLUMN IF NOT EXISTS name TEXT,
+  ADD COLUMN IF NOT EXISTS email TEXT,
+  ADD COLUMN IF NOT EXISTS phone TEXT,
+  ADD COLUMN IF NOT EXISTS company TEXT,
+  ADD COLUMN IF NOT EXISTS status TEXT,
+  ADD COLUMN IF NOT EXISTS notes TEXT,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+
+ALTER TABLE public.leads
+  ADD COLUMN IF NOT EXISTS user_id UUID,
+  ADD COLUMN IF NOT EXISTS company TEXT,
+  ADD COLUMN IF NOT EXISTS contact TEXT,
+  ADD COLUMN IF NOT EXISTS email TEXT,
+  ADD COLUMN IF NOT EXISTS phone TEXT,
+  ADD COLUMN IF NOT EXISTS client_id UUID,
+  ADD COLUMN IF NOT EXISTS deal_value NUMERIC(15, 2),
+  ADD COLUMN IF NOT EXISTS currency TEXT,
+  ADD COLUMN IF NOT EXISTS stage TEXT,
+  ADD COLUMN IF NOT EXISTS probability INTEGER,
+  ADD COLUMN IF NOT EXISTS status TEXT,
+  ADD COLUMN IF NOT EXISTS notes TEXT,
+  ADD COLUMN IF NOT EXISTS source TEXT,
+  ADD COLUMN IF NOT EXISTS industry TEXT,
+  ADD COLUMN IF NOT EXISTS company_size TEXT,
+  ADD COLUMN IF NOT EXISTS location TEXT,
+  ADD COLUMN IF NOT EXISTS tags TEXT[],
+  ADD COLUMN IF NOT EXISTS last_contact DATE,
+  ADD COLUMN IF NOT EXISTS next_followup DATE,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+
+ALTER TABLE public.projects
+  ADD COLUMN IF NOT EXISTS project_code TEXT,
+  ADD COLUMN IF NOT EXISTS user_id UUID,
+  ADD COLUMN IF NOT EXISTS client_id UUID,
+  ADD COLUMN IF NOT EXISTS name TEXT,
+  ADD COLUMN IF NOT EXISTS status TEXT,
+  ADD COLUMN IF NOT EXISTS description TEXT,
+  ADD COLUMN IF NOT EXISTS budget NUMERIC(15, 2),
+  ADD COLUMN IF NOT EXISTS currency TEXT,
+  ADD COLUMN IF NOT EXISTS progress INTEGER,
+  ADD COLUMN IF NOT EXISTS start_date DATE,
+  ADD COLUMN IF NOT EXISTS end_date DATE,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+
+ALTER TABLE public.developers
+  ADD COLUMN IF NOT EXISTS dev_code TEXT,
+  ADD COLUMN IF NOT EXISTS user_id UUID,
+  ADD COLUMN IF NOT EXISTS name TEXT,
+  ADD COLUMN IF NOT EXISTS email TEXT,
+  ADD COLUMN IF NOT EXISTS phone TEXT,
+  ADD COLUMN IF NOT EXISTS hourly_rate NUMERIC(10, 2),
+  ADD COLUMN IF NOT EXISTS skills TEXT[],
+  ADD COLUMN IF NOT EXISTS status TEXT,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+
+ALTER TABLE public.payments
+  ADD COLUMN IF NOT EXISTS user_id UUID,
+  ADD COLUMN IF NOT EXISTS type TEXT,
+  ADD COLUMN IF NOT EXISTS amount NUMERIC(15, 2),
+  ADD COLUMN IF NOT EXISTS currency TEXT,
+  ADD COLUMN IF NOT EXISTS client_id UUID,
+  ADD COLUMN IF NOT EXISTS project_id UUID,
+  ADD COLUMN IF NOT EXISTS date DATE,
+  ADD COLUMN IF NOT EXISTS due_date DATE,
+  ADD COLUMN IF NOT EXISTS status TEXT,
+  ADD COLUMN IF NOT EXISTS description TEXT,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+
+ALTER TABLE public.assignments
+  ADD COLUMN IF NOT EXISTS user_id UUID,
+  ADD COLUMN IF NOT EXISTS project_id UUID,
+  ADD COLUMN IF NOT EXISTS developer_id UUID,
+  ADD COLUMN IF NOT EXISTS hours_allocated NUMERIC(10, 2),
+  ADD COLUMN IF NOT EXISTS hours_logged NUMERIC(10, 2),
+  ADD COLUMN IF NOT EXISTS status TEXT,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+
+ALTER TABLE public.tasks
+  ADD COLUMN IF NOT EXISTS user_id UUID,
+  ADD COLUMN IF NOT EXISTS title TEXT,
+  ADD COLUMN IF NOT EXISTS description TEXT,
+  ADD COLUMN IF NOT EXISTS status TEXT,
+  ADD COLUMN IF NOT EXISTS client_id UUID,
+  ADD COLUMN IF NOT EXISTS project_id UUID,
+  ADD COLUMN IF NOT EXISTS lead_id UUID,
+  ADD COLUMN IF NOT EXISTS assigned_to UUID,
+  ADD COLUMN IF NOT EXISTS assigned_role TEXT,
+  ADD COLUMN IF NOT EXISTS due_date DATE,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+
+ALTER TABLE public.clients
+  ALTER COLUMN status SET DEFAULT 'active',
+  ALTER COLUMN created_at SET DEFAULT NOW(),
+  ALTER COLUMN updated_at SET DEFAULT NOW();
+
+ALTER TABLE public.leads
+  ALTER COLUMN currency SET DEFAULT 'INR',
+  ALTER COLUMN stage SET DEFAULT 'Qualification',
+  ALTER COLUMN probability SET DEFAULT 0,
+  ALTER COLUMN status SET DEFAULT 'active',
+  ALTER COLUMN created_at SET DEFAULT NOW(),
+  ALTER COLUMN updated_at SET DEFAULT NOW();
+
+ALTER TABLE public.projects
+  ALTER COLUMN status SET DEFAULT 'planning',
+  ALTER COLUMN currency SET DEFAULT 'INR',
+  ALTER COLUMN progress SET DEFAULT 0,
+  ALTER COLUMN created_at SET DEFAULT NOW(),
+  ALTER COLUMN updated_at SET DEFAULT NOW();
+
+ALTER TABLE public.developers
+  ALTER COLUMN status SET DEFAULT 'available',
+  ALTER COLUMN created_at SET DEFAULT NOW(),
+  ALTER COLUMN updated_at SET DEFAULT NOW();
+
+ALTER TABLE public.payments
+  ALTER COLUMN amount SET DEFAULT 0,
+  ALTER COLUMN currency SET DEFAULT 'INR',
+  ALTER COLUMN date SET DEFAULT CURRENT_DATE,
+  ALTER COLUMN status SET DEFAULT 'pending',
+  ALTER COLUMN created_at SET DEFAULT NOW(),
+  ALTER COLUMN updated_at SET DEFAULT NOW();
+
+ALTER TABLE public.assignments
+  ALTER COLUMN hours_logged SET DEFAULT 0,
+  ALTER COLUMN status SET DEFAULT 'assigned',
+  ALTER COLUMN created_at SET DEFAULT NOW(),
+  ALTER COLUMN updated_at SET DEFAULT NOW();
+
+ALTER TABLE public.tasks
+  ALTER COLUMN status SET DEFAULT 'pending',
+  ALTER COLUMN created_at SET DEFAULT NOW(),
+  ALTER COLUMN updated_at SET DEFAULT NOW();
+
+ALTER TABLE public.clients
+  ALTER COLUMN client_code SET DEFAULT ('CLT-' || TO_CHAR(NEXTVAL('public.clients_client_code_seq'), 'FM0000'));
+
+ALTER TABLE public.projects
+  ALTER COLUMN project_code SET DEFAULT ('PRJ-' || TO_CHAR(NEXTVAL('public.projects_project_code_seq'), 'FM0000'));
+
+ALTER TABLE public.developers
+  ALTER COLUMN dev_code SET DEFAULT ('DEV-' || TO_CHAR(NEXTVAL('public.developers_dev_code_seq'), 'FM0000'));
+
+SELECT setval(
+  'public.clients_client_code_seq',
+  GREATEST(
+    (SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END FROM public.clients_client_code_seq),
+    COALESCE((SELECT MAX(SUBSTRING(client_code FROM '([0-9]+)$')::BIGINT) FROM public.clients WHERE client_code ~ '^[A-Z]{3}-[0-9]+$'), 0) + 1
+  ),
+  false
+);
+
+SELECT setval(
+  'public.projects_project_code_seq',
+  GREATEST(
+    (SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END FROM public.projects_project_code_seq),
+    COALESCE((SELECT MAX(SUBSTRING(project_code FROM '([0-9]+)$')::BIGINT) FROM public.projects WHERE project_code ~ '^PRJ-[0-9]+$'), 0) + 1
+  ),
+  false
+);
+
+SELECT setval(
+  'public.developers_dev_code_seq',
+  GREATEST(
+    (SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END FROM public.developers_dev_code_seq),
+    COALESCE((SELECT MAX(SUBSTRING(dev_code FROM '([0-9]+)$')::BIGINT) FROM public.developers WHERE dev_code ~ '^DEV-[0-9]+$'), 0) + 1
+  ),
+  false
+);

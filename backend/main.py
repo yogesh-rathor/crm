@@ -8,7 +8,7 @@ load_dotenv(dotenv_path=env_path, override=True)
 from fastapi import FastAPI, Depends, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from datetime import date, datetime
 from typing import Optional, List, Dict, Any, Literal
 import os
@@ -141,11 +141,33 @@ class ProjectBase(BaseModel):
     client_id: str
     status: str = "planning"  # planning, in_progress, completed, on_hold
     description: Optional[str] = None
-    budget: Optional[float] = None
+    budget: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     currency: Literal["INR", "USD", "EUR", "GBP", "AED"] = "INR"
     progress: int = Field(default=0, ge=0, le=100)
     start_date: Optional[date] = None
     end_date: Optional[date] = None
+
+    @field_validator("name")
+    @classmethod
+    def require_project_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Project name is required.")
+        return value
+
+    @field_validator("client_id")
+    @classmethod
+    def require_client_id(cls, value: str) -> str:
+        try:
+            UUID(value)
+        except (TypeError, ValueError):
+            raise ValueError("Select a valid client.")
+        return value
+
+    @field_validator("description", "budget", "start_date", "end_date", mode="before")
+    @classmethod
+    def normalize_empty_optional_fields(cls, value: Any) -> Any:
+        return None if isinstance(value, str) and not value.strip() else value
 
 class ProjectCreate(ProjectBase):
     developer_ids: List[str] = Field(default_factory=list)
@@ -310,7 +332,7 @@ def enrich_record_links(rows: List[dict]) -> List[dict]:
     members = supabase.table("users").select("id, user_code, full_name, email, role").in_("id", member_ids).execute().data or [] if member_ids else []
     developer_emails = [member.get("email") for member in members if member.get("role") == "developer" and member.get("email")]
     developer_code_rows = supabase.table("developers").select("email, dev_code").in_("email", developer_emails).execute().data or [] if developer_emails else []
-    developer_codes = {developer.get("email", "").lower(): developer.get("dev_code") for developer in developer_code_rows}
+    developer_codes = {(developer.get("email") or "").lower(): developer.get("dev_code") for developer in developer_code_rows}
     lookup = lambda collection: {item["id"]: item for item in collection}
     client_map, project_map, lead_map, member_map = map(lookup, (clients, projects, leads, members))
     for row in rows:
@@ -527,7 +549,7 @@ async def list_users(user_data: dict = Depends(require_roles("owner"))):
             developers = _response_data(developer_result, [])
             if not isinstance(developers, list):
                 developers = []
-            developer_codes = {developer.get("email", "").lower(): developer.get("dev_code") for developer in developers}
+            developer_codes = {(developer.get("email") or "").lower(): developer.get("dev_code") for developer in developers}
             for user in developer_users:
                 user["dev_code"] = developer_codes.get(user["email"].lower())
         return users
@@ -889,9 +911,14 @@ async def create_lead(lead: Dict[str, Any], user_data: dict = Depends(require_ro
     values.update({"user_id": get_user_id(user_data), "updated_at": datetime.utcnow().isoformat()})
     try:
         result = supabase.table("leads").insert(values).execute()
-        return result.data[0]
+        rows = _response_rows(result)
+        if not rows:
+            raise HTTPException(status_code=500, detail="Lead was created but the saved record could not be loaded")
+        return rows[0]
+    except HTTPException:
+        raise
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=_actionable_error(e, "create the lead"))
 
 @app.put("/leads/{lead_id}", response_model=dict)
 async def update_lead(lead_id: str, lead: Dict[str, Any], user_data: dict = Depends(require_roles("owner", "sales"))):
@@ -1299,6 +1326,68 @@ async def create_task(task: Dict[str, Any], user_data: dict = Depends(require_ro
         raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=_actionable_error(e, "create the task"))
+
+@app.put("/tasks/{task_id}", response_model=dict)
+async def update_task(task_id: str, task: Dict[str, Any], user_data: dict = Depends(require_roles("owner", "sales", "developer"))):
+    fields = ("title", "description", "status", "due_date", "client_id", "project_id", "lead_id", "assigned_to", "assigned_role")
+    values = {key: task[key] for key in fields if key in task}
+
+    if "title" in values:
+        values["title"] = str(values["title"] or "").strip()
+        if not values["title"]:
+            raise HTTPException(status_code=422, detail="Task title is required.")
+    if "description" in values:
+        values["description"] = str(values["description"] or "").strip() or None
+    elif "details" in task:
+        values["description"] = str(task.get("details") or "").strip() or None
+
+    if "status" in values and (not isinstance(values["status"], str) or values["status"] not in {"pending", "in_progress", "completed"}):
+        raise HTTPException(status_code=422, detail="Choose a valid task status.")
+
+    if "due_date" in values:
+        due_date = values["due_date"] or None
+        if due_date is not None:
+            if not isinstance(due_date, str):
+                raise HTTPException(status_code=422, detail="Due date must be a date in YYYY-MM-DD format.")
+            try:
+                date.fromisoformat(due_date)
+            except ValueError:
+                raise HTTPException(status_code=422, detail="Due date must be a date in YYYY-MM-DD format.")
+        values["due_date"] = due_date
+
+    for field in ("client_id", "project_id", "lead_id", "assigned_to"):
+        if field in values:
+            value = values[field] or None
+            if value is not None:
+                try:
+                    UUID(str(value))
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=422, detail=f"{field.replace('_', ' ').capitalize()} must reference a valid record.")
+            values[field] = value
+
+    if "assigned_role" in values:
+        assigned_role = values["assigned_role"] or None
+        if assigned_role is not None and (not isinstance(assigned_role, str) or assigned_role not in {"owner", "sales", "developer"}):
+            raise HTTPException(status_code=422, detail="Choose a valid assignee role.")
+        values["assigned_role"] = assigned_role
+
+    if not values:
+        raise HTTPException(status_code=422, detail="Provide at least one task field to update.")
+    values["updated_at"] = datetime.utcnow().isoformat()
+
+    try:
+        query = supabase.table("tasks").update(values).eq("id", task_id)
+        if user_data.get("role") == "developer":
+            user_id = get_user_id(user_data)
+            query = query.or_(f"user_id.eq.{user_id},assigned_to.eq.{user_id}")
+        rows = _response_rows(query.execute())
+        if not rows:
+            raise HTTPException(status_code=404, detail="Task not found.")
+        return enrich_record_links(rows)[0]
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=_actionable_error(e, "update the task"))
 
 @app.get("/settings", response_model=dict)
 async def get_settings(user_data: dict = Depends(require_roles("owner"))):

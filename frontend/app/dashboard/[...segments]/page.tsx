@@ -128,7 +128,10 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
               : `Workspace ${sectionName.toLowerCase()} details and related activity.`}
           </p>
         </div>
-        <Link href={sectionPath} className="btn-secondary">Back to {sectionName}</Link>
+        <div className="flex items-center gap-3">
+          {isAssignmentPage && canCreateRecord && <Link href={`${sectionPath}/assignments/new`} className="btn-primary">+ Add Assignment</Link>}
+          <Link href={sectionPath} className="btn-secondary">Back to {sectionName}</Link>
+        </div>
       </div>
 
       {isNewRecord ? (
@@ -157,7 +160,7 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-zinc-400">
             Records shown here are loaded from your StudioCRM workspace.
           </p>
-          {canCreateRecord && <Link href={isAssignmentPage ? `${sectionPath}/assignments/new` : `${sectionPath}/new`} className="mt-5 inline-flex btn-primary">Add {titleCase(entityLabel)}</Link>}
+          {canCreateRecord && !isAssignmentPage && <Link href={`${sectionPath}/new`} className="mt-5 inline-flex btn-primary">Add {titleCase(entityLabel)}</Link>}
           {loading ? <p className="mt-6 text-sm text-slate-500 dark:text-zinc-400">Loading records...</p> : null}
           {supportsRecords && !loading && records.length > 0 && (
             <ul className="mt-6 divide-y divide-slate-100 dark:divide-[#27272A]">
@@ -171,9 +174,10 @@ export default function DashboardSectionPage({ params }: { params: { segments: s
           )}
           {error && <p role="alert" className="mt-4 text-sm text-red-600">{error}</p>}
           {supportsRecords && !loading && records.length === 0 && !error && (
-            <p className="mt-6 rounded-lg bg-slate-50 p-4 text-sm text-slate-600 dark:bg-[#09090B] dark:text-zinc-400">
-              No records yet. Use Add {titleCase(entityLabel)} to create one.
-            </p>
+            <div className="mt-6 rounded-lg bg-slate-50 p-4 text-sm text-slate-600 dark:bg-[#09090B] dark:text-zinc-400">
+              <p>No records yet. Use Add {titleCase(entityLabel)} to create one.</p>
+              {isAssignmentPage && canCreateRecord && <Link href={`${sectionPath}/assignments/new`} className="mt-3 inline-flex btn-primary">+ Add Assignment</Link>}
+            </div>
           )}
         </section>
       )}
